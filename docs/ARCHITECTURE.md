@@ -61,9 +61,10 @@ Key `pom.xml` facts:
   jpackage's `--input` can point at one directory containing everything (`docs/PACKAGING.md` §2).
   `copy-dependencies` is scoped to `<includeScope>runtime</includeScope>` (v2.0.1, item 29) - without
   it, the JUnit test stack was shipping inside the app-image too.
-- The Launch4j `versionInfo` block hardcodes `2.0.1.0` — the version lives in **three** places
-  (`<version>`, `fileVersion`/`productVersion`, and the README run command). Unfixed —
-  [`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 17.
+- `<version>` is the **only** place the version is written (v2.2.0, item 17): Launch4j's
+  `versionInfo` uses `${project.version}`, the About tab reads the Maven-filtered
+  `eashell.properties`, `package.ps1` reads the pom, and the release workflow checks the tag
+  against it.
 - `dependency-reduced-pom.xml` in the repo root is a leftover from a `maven-shade-plugin` setup that
   no longer exists in `pom.xml`. It is stale and unused.
 - `.mvn/jvm.config` and `.mvn/maven.config` exist but are empty.
@@ -180,7 +181,7 @@ Three kinds of threads are live at any moment:
 | Runner threads | `Executors.newFixedThreadPool(8)` in `MainWindow` (daemon) | One per running script; executes `ProcessRunner.run()` — the sequential command loop, blocking on `process.waitFor()`. Bounded so running a whole group can't spawn unlimited threads/processes/tabs at once; excess submissions just queue. |
 | Reader threads | `new Thread(this::readProcessOutput)` in `ProcessRunner` (daemon) | One per *command*; drains the merged stdout+stderr stream. |
 | Stop threads | `new Thread(() -> destroyAndWait(...))` in `ProcessRunner.stop()` (daemon) | One per `stop()` call; every caller (STOP button, tab close, STOP ALL, window close) is on the FX thread, and destroying a stubborn process can block up to `PROCESS_STOP_TIMEOUT_SECONDS` - this thread exists so `stop()` itself returns immediately instead of freezing the UI. |
-| Status poller | `java.util.Timer` in `TopBar` (daemon) | Fires every 1000 ms, reads `runningProcesses.size()`, posts a label update. Still polling — [`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 19 is unfixed. Also still counts scripts merely *queued* behind the bounded pool, not just actively executing ones — item 26. |
+| (no status poller) | — | Since v2.2.0 "Running: N" is a binding to `MainWindow.runningCount`, re-synced on the FX thread after every `runningProcesses` mutation — no thread, no timer (item 19). Still counts scripts merely *queued* behind the bounded pool, not just actively executing ones — item 26. |
 
 Shared state:
 
@@ -452,7 +453,7 @@ success - all fixed in v2.0.1; see `IMPROVEMENTS.md` items 23, 24, 26, 27).
 4. **`ProcessRunner` is still coupled to JavaFX widgets** (`TextArea`, `Tab`, direct
    `Platform.runLater` calls), so the service layer isn't unit-testable without a JavaFX toolkit —
    item 14.
-5. **`TopBar` polls once a second forever**, even fully idle — item 19.
+5. ~~`TopBar` polls once a second forever~~ — fixed in v2.2.0 (item 19).
 6. **Script-group expand/collapse state isn't persisted.** `ScriptListPanel.refresh()` rebuilds every
    `TitledPane` expanded, so adding/editing/deleting any script re-expands every group. Deliberately
    deferred to [`ROADMAP.md`](ROADMAP.md) §6 (window-geometry persistence), not a defect in the

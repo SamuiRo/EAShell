@@ -1,0 +1,27 @@
+# Build + tests on every push to master and every pull request.
+# Windows runner on purpose: `mvn package` also runs the Launch4j plugin (Windows .exe), and
+# that's the platform the app ships for. See docs/IMPROVEMENTS.md item 22.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Build and test
+        run: mvn --batch-mode package

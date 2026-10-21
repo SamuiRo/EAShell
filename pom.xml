@@ -247,13 +247,16 @@
                                     <opt>--add-modules javafx.controls,javafx.fxml,javafx.graphics</opt>
                                 </opts>
                             </jre>
+                            <!-- Derived from <version> above - pom.xml is the single source of
+                                 the version (docs/IMPROVEMENTS.md item 17). Windows file
+                                 versions need four numeric parts, hence the ".0". -->
                             <versionInfo>
-                                <fileVersion>2.2.0.0</fileVersion>
-                                <txtFileVersion>2.2.0</txtFileVersion>
+                                <fileVersion>${project.version}.0</fileVersion>
+                                <txtFileVersion>${project.version}</txtFileVersion>
                                 <fileDescription>EAShell - Command Line Interface Launcher</fileDescription>
                                 <copyright>Copyright © 2025</copyright>
-                                <productVersion>2.2.0.0</productVersion>
-                                <txtProductVersion>2.2.0</txtProductVersion>
+                                <productVersion>${project.version}.0</productVersion>
+                                <txtProductVersion>${project.version}</txtProductVersion>
                                 <productName>EAShell</productName>
                                 <internalName>EAShell</internalName>
                                 <originalFilename>EAShell.exe</originalFilename>

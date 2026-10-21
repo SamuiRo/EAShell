@@ -273,8 +273,12 @@ jpackage --type app-image --name EAShell --app-version 1.2.1 `
          --icon src/main/resources/app.ico --dest target/dist
 ```
 
-Read the version from `pom.xml` rather than hardcoding it — otherwise this becomes a **fourth** place
-the version has to be updated by hand (see [`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 17).
+Read the version from `pom.xml` rather than hardcoding it — `pom.xml` is the single source of the
+version (see [`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 17).
+
+**Releases are automated** (v2.2.0): pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`,
+which runs `scripts/package.ps1 -NoInstall` on a Windows runner and publishes
+`EAShell-X.Y.Z-portable.zip` as a GitHub release, with notes from `docs/release-notes/vX.Y.Z.md`.
 
 ---
 

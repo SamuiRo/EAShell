@@ -3,7 +3,8 @@ package com.eashell.ui.components;
 import com.eashell.util.Constants;
 import com.eashell.util.I18n;
 import com.eashell.util.StyleManager;
-import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
+import javafx.beans.value.ObservableIntegerValue;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -12,10 +13,6 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
-
-import java.util.Timer;
-import java.util.TimerTask;
-import java.util.function.Supplier;
 
 /**
  * TOP PANEL (HEADER)
@@ -40,20 +37,19 @@ public class TopBar extends HBox {
     private final Runnable onSettings;   // Called when "⚙ SETTINGS" is clicked
     private final Runnable onHelp;       // Called when "? HELP" is clicked
 
-    // Function that returns number of running processes
-    private final Supplier<Integer> runningCountSupplier;
+    // Number of running (or queued) scripts, owned and updated by MainWindow on the FX thread
+    private final ObservableIntegerValue runningCount;
 
     public TopBar(Runnable onAddScript, Runnable onStopAll, Runnable onSettings, Runnable onHelp,
-                  Supplier<Integer> runningCountSupplier) {
+                  ObservableIntegerValue runningCount) {
         this.onAddScript = onAddScript;
         this.onStopAll = onStopAll;
         this.onSettings = onSettings;
         this.onHelp = onHelp;
-        this.runningCountSupplier = runningCountSupplier;
-        this.statusLabel = new Label(I18n.t("topbar.running", 0));
+        this.runningCount = runningCount;
+        this.statusLabel = new Label();
 
         initialize();
-        startStatusUpdater(); // Start timer for counter updates
     }
 
     /**
@@ -75,7 +71,10 @@ public class TopBar extends HBox {
         // === RUNNING SCRIPT COUNTER ===
         statusLabel.setId("global-status");
         statusLabel.getStyleClass().add("status-label"); // Purple text
-        // Text updates automatically every second via startStatusUpdater()
+        // Bound, not polled: the text changes exactly when MainWindow changes the count -
+        // a script finishing on its own included. (Replaced a 1 s Timer, IMPROVEMENTS item 19.)
+        statusLabel.textProperty().bind(Bindings.createStringBinding(
+                () -> I18n.t("topbar.running", runningCount.get()), runningCount));
 
         // === SPACER (EXPANDABLE SPACE) ===
         // Takes all available width, pushing buttons to the right
@@ -104,29 +103,5 @@ public class TopBar extends HBox {
 
         // Add all elements in horizontal order
         getChildren().addAll(title, statusLabel, spacer, addButton, stopAllButton, settingsButton, helpButton);
-    }
-
-    /**
-     * AUTOMATIC COUNTER UPDATE
-     *
-     * Creates a background timer that checks every second
-     * the number of running processes and updates the "Running: X" text.
-     *
-     * This is needed because scripts can finish on their own (without clicking STOP),
-     * and then the counter will automatically decrease.
-     */
-    private void startStatusUpdater() {
-        Timer timer = new Timer(true); // true = daemon thread (terminates with application)
-
-        timer.scheduleAtFixedRate(new TimerTask() {
-            @Override
-            public void run() {
-                // Get current number of running processes
-                int running = runningCountSupplier.get();
-
-                // Update UI in JavaFX main thread
-                Platform.runLater(() -> statusLabel.setText(I18n.t("topbar.running", running)));
-            }
-        }, 0, 1000); // Start immediately, repeat every 1000ms (1 second)
     }
 }

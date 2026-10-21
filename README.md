@@ -107,8 +107,8 @@ cd EAShell
 # Build with Maven
 mvn clean package
 
-# Run the application
-java -jar target/EAShell-2.2.0.jar
+# Run the application (<version> = the <version> in pom.xml, e.g. 2.2.0)
+java -jar target/EAShell-<version>.jar
 ```
 
 #### Option 3: Run with Maven

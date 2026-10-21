@@ -34,12 +34,12 @@ themselves. All ten were fixed in v2.0.1; see the status table for exact version
 | 14 | `ProcessRunner` coupled to JavaFX widgets | Open — blocks real `ProcessRunner` tests |
 | 15 | Styling split between inline strings and synthetic stylesheet | ✅ Fixed — v1.2.9 |
 | 16 | Palette constants misleading | ✅ Fixed — v1.2.9 |
-| 17 | Version duplicated in three places | Open — v2.2.0's About tab reads the version from a Maven-filtered `eashell.properties`, so it adds no fourth copy; the three originals remain |
+| 17 | Version duplicated in three places | ✅ Fixed — v2.2.0 (`pom.xml` is the only source; Launch4j, About tab, package.ps1 and the release workflow derive from it) |
 | 18 | Stale/empty build files, groupId typo | Open |
-| 19 | `TopBar` polls once a second forever | Open |
+| 19 | `TopBar` polls once a second forever | ✅ Fixed — v2.2.0 |
 | 20 | No real tests | Partially fixed — v1.2.6 added `ScriptEntry`/`ScriptRepository` coverage; `ProcessRunner` still blocked by item 14 |
 | 21 | Drop shadows applied twice, cost frames | ✅ Fixed — v1.2.2 |
-| 22 | No CI | Open |
+| 22 | No CI | ✅ Fixed — v2.2.0 (`ci.yml` build+tests on push/PR, `release.yml` publishes on a version tag) |
 | 23 | `\r` discard flag lost when a newline follows in the same chunk | ✅ Fixed — v2.0.1 |
 | 24 | `stop()` blocks the FX thread up to 2 s per script | ✅ Fixed — v2.0.1 |
 | 25 | Re-running a group stacks N modal "already running" dialogs | ✅ Fixed — v2.0.1 |
@@ -263,6 +263,10 @@ constants. `getOutputAreaStyle()` sets `-fx-text-fill` twice and carries a `FIXM
 
 ### 17. Version is duplicated in three places
 
+> ✅ **Fixed in v2.2.0.** Launch4j `versionInfo` uses `${project.version}` (`.0` appended for the
+> four-part Windows file version), the README says `EAShell-<version>.jar`, the About tab reads a
+> Maven-filtered `eashell.properties`, and `release.yml` refuses a tag that doesn't match the pom.
+
 `pom.xml` `<version>1.2.1</version>`, the Launch4j `versionInfo` block (`fileVersion`,
 `txtFileVersion`, `productVersion`, `txtProductVersion` — all hardcoded `1.2.1`), and the README's
 `java -jar target/EAShell-1.1.1.jar` (already stale by two releases).
@@ -280,6 +284,11 @@ constants. `getOutputAreaStyle()` sets `-fx-text-fill` twice and carries a `FIXM
 groupId.
 
 ### 19. `TopBar` polls once per second forever
+
+> ✅ **Fixed in v2.2.0** as suggested below: `MainWindow` owns a `ReadOnlyIntegerWrapper
+> runningCount`, re-synced after every `runningProcesses` put/remove/clear (all on the FX thread),
+> and `TopBar` binds its label to it. The Timer is gone. Item 26's "queued counts as running" is
+> unchanged - the count is still the map's size.
 
 `java.util.Timer` + `Platform.runLater` (`TopBar.java:100`) wakes the app every second even when idle.
 
@@ -315,6 +324,12 @@ remaining Gaussian blur is recomputed per card during scrolling.
 card. Details and the accompanying wheel-speed fix in [`ROADMAP.md`](ROADMAP.md) §4.
 
 ### 22. No CI
+
+> ✅ **Fixed in v2.2.0.** `.github/workflows/ci.yml` runs `mvn package` (tests + Launch4j) on a
+> Windows runner for every push to master and every PR. `.github/workflows/release.yml` runs on a
+> `vX.Y.Z` tag: checks the tag against `pom.xml`, builds the portable ZIP with
+> `scripts/package.ps1 -NoInstall`, and publishes the GitHub release with notes from
+> `docs/release-notes/<tag>.md`.
 
 A GitHub Actions workflow running `mvn -B verify` on push would catch nothing today (see item 20),
 but it is the prerequisite for the tests above to matter.

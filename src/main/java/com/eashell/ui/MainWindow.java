@@ -19,6 +19,7 @@ import com.eashell.util.I18n;
 import com.eashell.util.Language;
 import com.eashell.util.StyleManager;
 import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyIntegerWrapper;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.SplitPane;
@@ -73,6 +74,10 @@ public class MainWindow {
     // NOT the display name - see CLAUDE.md rule 2).
     // ConcurrentHashMap because there can be concurrent access from different threads
     private final Map<String, ProcessRunner> runningProcesses;
+
+    // runningProcesses.size() as an observable value for TopBar's "Running: N" label. Every
+    // mutation of the map happens on the FX thread and is followed by syncRunningCount().
+    private final ReadOnlyIntegerWrapper runningCount = new ReadOnlyIntegerWrapper(0);
 
     // Thread pool for executing scripts in the background
     private final ExecutorService executorService;
@@ -134,7 +139,7 @@ public class MainWindow {
                 this::handleStopAll,        // Callback for "⏹ STOP ALL" button
                 this::handleOpenSettings,   // Callback for "⚙ SETTINGS" button
                 this::handleOpenHelp,       // Callback for "? HELP" button
-                runningProcesses::size      // Function to get number of processes
+                runningCount.getReadOnlyProperty() // "Running: N", updated on every change
         );
         root.setTop(topBar); // Position at top
 
@@ -276,6 +281,7 @@ public class MainWindow {
 
         // === STEP 5: SAVE RUNNER IN MAP ===
         runningProcesses.put(entry.getId(), runner);
+        syncRunningCount();
 
         // === STEP 6: MARK QUEUED ON CARD (⚫ -> 🟡) ===
         // Not "running" yet - the bounded pool (MAX_CONCURRENT_SCRIPTS) may not have a free
@@ -312,6 +318,7 @@ public class MainWindow {
         // Stop all processes
         runningProcesses.values().forEach(ProcessRunner::stop);
         runningProcesses.clear(); // Clear map
+        syncRunningCount();
 
         // Update statuses on all cards (🟢 -> ⚫)
         scriptListPanel.getStatusLabels().forEach((id, label) ->
@@ -454,8 +461,14 @@ public class MainWindow {
             // If script stopped - remove from active processes map
             if (!running) {
                 runningProcesses.remove(scriptId);
+                syncRunningCount();
             }
         });
+    }
+
+    /** Publishes runningProcesses.size() to TopBar. FX thread only. */
+    private void syncRunningCount() {
+        runningCount.set(runningProcesses.size());
     }
 
     /**

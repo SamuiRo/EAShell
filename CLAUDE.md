@@ -42,7 +42,8 @@ The Windows `.exe` from `mvn clean package` is produced by launch4j-maven-plugin
 system JRE 17+ — it's kept for that use case. `scripts/package.ps1` produces a separate,
 bundled-runtime `target/dist/EAShell/EAShell.exe` that needs no Java installed at all.
 
-There is no linter, formatter config, or CI in this repo.
+There is no linter or formatter config. CI is GitHub Actions: `.github/workflows/ci.yml` (`mvn package`
+on Windows for every push/PR) and `release.yml` (publishes a release on a `vX.Y.Z` tag).
 
 ## Architecture in one screen
 
@@ -54,7 +55,7 @@ App (Application)
       ├── SettingsRepository ....... AppSettings ⇄ settings.json (same dir); applied by applyVisualSettings
       ├── runningProcesses ......... ConcurrentHashMap<scriptId, ProcessRunner>
       ├── executorService .......... bounded pool (8), daemon threads
-      ├── TopBar ................... title, "Running: N" (1s Timer poll), NEW / STOP ALL / ⚙ / ?
+      ├── TopBar ................... title, "Running: N" (bound to runningCount), NEW / STOP ALL / ⚙ / ?
       ├── SettingsDialog, HelpDialog  opened from TopBar or Ctrl+, / F1
       ├── ScriptListPanel .......... left 40%: TitledPane per group → ScriptCard, id→card map
       └── OutputPanel .............. right 60%: TabPane, one tab per run, stdin field per tab
@@ -78,7 +79,6 @@ Two rules that govern every change here:
 | JavaFX Application Thread | the only thread allowed to touch widgets |
 | Runner thread (per script) | `ProcessRunner.run()`: sequential command loop, blocks on `waitFor()` |
 | Reader thread (per command) | drains the merged stdout+stderr stream |
-| `java.util.Timer` in `TopBar` | 1 s poll of `runningProcesses.size()` — still polling, not yet converted to a bound property (`docs/IMPROVEMENTS.md` item 19) |
 
 - Every UI mutation from a background thread goes through `Platform.runLater`. No exceptions.
 - Output is throttled, never pushed raw: buffered in a `StringBuilder`, flushed when ≥100 ms elapsed
@@ -146,10 +146,8 @@ Still-open traps:
 - **Cleanup only runs from the window's close button** (`primaryStage.setOnCloseRequest`), not from
   `Platform.exit()` or an OS-level shutdown — item 13. `SingleInstanceLock` release doesn't depend on
   this though: OS file locks are released on process exit regardless of how it exits.
-- **Version lives in three places** (`pom.xml`, Launch4j `versionInfo`, README) and none of them
-  derive from another — item 17. Bump all three together.
-- **`TopBar` polls every second forever**, even fully idle — item 19. Cheap today, but it's the thing
-  to replace first if `runningProcesses` ever needs an observable count elsewhere.
+- **Every `runningProcesses` put/remove/clear must be followed by `syncRunningCount()`** (FX thread)
+  — "Running: N" is a binding to `MainWindow.runningCount`, not a poll (item 19, fixed v2.2.0).
 - **Editing a script must carry its id forward** — see rule 2 above. `ScriptDialog.extractScriptEntry`
   is the one place this is currently handled correctly; don't add another `new ScriptEntry(...)` call
   for an edit path without doing the same.
@@ -187,8 +185,11 @@ Still-open traps:
 
 ## Versioning
 
-The version appears in three places and they drift: `pom.xml` `<version>`, the Launch4j `versionInfo`
-block (four hardcoded fields), and the README's run command. When bumping, update all three, or
-implement `docs/IMPROVEMENTS.md` item 17 to collapse them.
+`pom.xml` `<version>` is the **only** place the version is written (v2.2.0, item 17) — Launch4j,
+the About tab, `package.ps1` and the release workflow all derive from it. Never hardcode it anywhere.
+
+Releasing: bump `<version>`, add `docs/release-notes/vX.Y.Z.md`, commit, push, then
+`git tag vX.Y.Z && git push origin vX.Y.Z`. `release.yml` builds the portable ZIP and publishes the
+GitHub release; it fails fast if the tag doesn't match the pom.
 
 Commit messages in this repo follow `vX.Y.Z <short description>`.
