@@ -27,7 +27,10 @@ EAShell is a lightweight desktop application designed to simplify working with c
 - **⌨️ Interactive Input** - Answer a running process's prompts (e.g. `Read-Host`) from a stdin field under the console
 - **📟 Real-time Console Output** - Monitor execution in separate tabs, with progress-bar (`\r`) and ANSI-color noise cleaned up
 - **💾 Persistent, Crash-Safe Storage** - Scripts are saved under your user profile (`%USERPROFILE%\.eashell\`), written atomically, and recovered gracefully if the file ever gets corrupted
-- **🎨 Modern UI** - Clean, dark-themed interface built with JavaFX
+- **🎨 Modern UI with themes** - Five built-in themes (Amethyst - the default, Midnight, Graphite, Emerald, and the light Daylight), switchable live from Settings
+- **🌐 English and Ukrainian interface** - Pick the language in Settings; adding another is one translation file
+- **⚙️ Settings** - Language, theme, console font size, line wrapping, delete confirmation, and remembered window size/position/divider
+- **❔ Built-in help** - Getting started, keyboard shortcuts, known limits, and an About tab showing the version and data folder (F1)
 - **⚡ Multi-threaded** - Run multiple scripts simultaneously (up to 8 at once) without blocking
 - **📦 Standalone Windows build** - `scripts/package.ps1` produces a self-contained `.exe` that needs no Java installed
 - **🖥️ Cross-platform** - Works on Windows, Linux, and macOS
@@ -105,7 +108,7 @@ cd EAShell
 mvn clean package
 
 # Run the application
-java -jar target/EAShell-2.1.0.jar
+java -jar target/EAShell-2.2.0.jar
 ```
 
 #### Option 3: Run with Maven
@@ -192,6 +195,30 @@ eashell/
 ---
 
 ## 🔧 Configuration
+
+### Settings (⚙ SETTINGS or Ctrl+,)
+
+| Setting | Default |
+| --- | --- |
+| Language | English (also: Українська) - applied after a restart |
+| Theme | Amethyst |
+| Console font size | 12 |
+| Wrap long lines in the console | on |
+| Ask before deleting a script | on |
+| Remember window size and position | on |
+
+Theme, font size and wrapping preview live while the dialog is open; Cancel reverts them.
+Preferences are stored in `settings.json` next to `eashell_data.json` (never inside it) - deleting
+`settings.json` simply restores the defaults.
+
+Keyboard shortcuts: **Ctrl+N** new script · **Ctrl+,** settings · **F1** help.
+
+### Adding an interface language
+
+1. Copy `src/main/resources/i18n/messages.properties` to `messages_<code>.properties` (e.g. `_pl`)
+   and translate the values. Keep the keys and `{0}`-style placeholders unchanged.
+2. Add one line to `src/main/java/com/eashell/util/Language.java`, e.g. `POLISH("pl", "Polski")`.
+3. Run `mvn test` - it fails if the new file misses a key or breaks a placeholder.
 
 ### System-Specific Execution
 

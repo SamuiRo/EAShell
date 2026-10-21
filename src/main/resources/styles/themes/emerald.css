@@ -1,0 +1,47 @@
+/* Emerald - dark green/teal with gold accents. Palette only. */
+.root {
+    -surface-base: #10201b;
+    -surface-console: #08130f;
+    -surface-panel-top: #173229;
+    -surface-panel-bottom: #0b1814;
+    -card-surface: #1e4236;
+    -card-surface-hover: #2a5a4a;
+    -dialog-surface-top: #173229;
+
+    -border-default: #2a4d40;
+    -border-focus: #34d399;
+    -border-card: #4fb38a;
+    -border-card-hover: #fbbf24;
+    -border-tab: #24463a;
+
+    -text-primary: #e3f4ec;
+    -text-secondary: #a7d7c0;
+    -text-muted: #6b8f80;
+    -text-accent: #fbbf24;
+    -text-console: #6ee7b7;
+    -text-header: #f0fdf7;
+    -text-header-accent: #fcd34d;
+    -text-panel-header: #5eead4;
+
+    -accent-primary-top: #10b981;
+    -accent-primary-bottom: #0d9488;
+    -accent-flat: #059669;
+    -accent-danger: #e11d48;
+    -accent-small-hover: #2f6b57;
+
+    -bg-gradient-top: #07140f;
+    -bg-gradient-bottom: #173229;
+
+    -text-on-accent: #f0fdf7;
+    -title-gradient-start: #6ee7b7;
+    -title-gradient-end: #fbbf24;
+    -top-bar-surface: rgba(23, 50, 41, 0.9);
+    -tab-surface: #1b3a30;
+    -border-split: #000000;
+    -divider-hover: #3a7a63;
+
+    -glow: rgba(52, 211, 153, 0.45);
+    -glow-soft: rgba(52, 211, 153, 0.25);
+    -glow-accent: rgba(16, 185, 129, 0.4);
+    -glow-warm: rgba(251, 191, 36, 0.3);
+}

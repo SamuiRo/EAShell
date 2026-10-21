@@ -5,6 +5,11 @@
  * this is the single source of truth the old data:text/css, string (built by concatenating
  * Java constants) never had. StyleManager.java no longer holds color literals; it only keeps
  * the style-class-name constants used to pick which rule below applies (e.g. BTN_DANGER).
+ *
+ * Themes: the .root block below IS the default "Amethyst" palette. Other themes live in
+ * styles/themes/*.css and are layered after this file; each one redefines only these
+ * custom properties, never a rule. So a new rule must take its colors from a property here,
+ * never a literal, or it won't follow the theme.
  */
 
 .root {
@@ -40,6 +45,23 @@
 
     -bg-gradient-top: #1A0B2E;
     -bg-gradient-bottom: #2D1B3D;
+
+    /* Text drawn on a filled accent/danger button (neutral buttons use -text-primary). */
+    -text-on-accent: #e8dff5;
+    -title-gradient-start: #7DD3E8;
+    -title-gradient-end: #E291B5;
+    -top-bar-surface: rgba(45, 27, 61, 0.9);
+    -tab-surface: #3A294A;
+    -border-split: #000000;
+    -divider-hover: #7A5B9A;
+
+    /* Effects. Alpha has to be baked in - JavaFX CSS can't fade a looked-up color. */
+    -shadow: rgba(0, 0, 0, 0.4);
+    -shadow-soft: rgba(0, 0, 0, 0.3);
+    -glow: rgba(125, 211, 232, 0.5);
+    -glow-soft: rgba(125, 211, 232, 0.3);
+    -glow-accent: rgba(157, 123, 216, 0.45);
+    -glow-warm: rgba(226, 145, 181, 0.4);
 }
 
 /* === App shell === */
@@ -49,19 +71,19 @@
 }
 
 .top-bar {
-    -fx-background-color: rgba(45, 27, 61, 0.9);
+    -fx-background-color: -top-bar-surface;
     -fx-padding: 20;
     -fx-border-color: -border-card;
     -fx-border-width: 0 0 1 0;
-    -fx-effect: dropshadow(gaussian, rgba(125, 211, 232, 0.3), 10, 0, 0, 5);
+    -fx-effect: dropshadow(gaussian, -glow-soft, 10, 0, 0, 5);
 }
 
 .app-title {
     -fx-font-size: 28px;
     -fx-font-weight: bold;
-    -fx-text-fill: linear-gradient(to right, #7DD3E8, #E291B5);
+    -fx-text-fill: linear-gradient(to right, -title-gradient-start, -title-gradient-end);
     -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-    -fx-effect: dropshadow(gaussian, rgba(125, 211, 232, 0.5), 5, 0, 0, 0);
+    -fx-effect: dropshadow(gaussian, -glow, 5, 0, 0, 0);
 }
 
 .status-label {
@@ -114,13 +136,13 @@
     -fx-border-color: -border-card;
     -fx-border-radius: 2;
     -fx-border-width: 1;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.4), 8, 0, 0, 4);
+    -fx-effect: dropshadow(gaussian, -shadow, 8, 0, 0, 4);
 }
 
 .script-card:hover {
     -fx-background-color: -card-surface-hover;
     -fx-border-color: -border-card-hover;
-    -fx-effect: dropshadow(gaussian, rgba(125, 211, 232, 0.5), 12, 0, 0, 6);
+    -fx-effect: dropshadow(gaussian, -glow, 12, 0, 0, 6);
     -fx-cursor: hand;
 }
 
@@ -176,41 +198,56 @@
     -fx-padding: 6 12;
     -fx-border-radius: 2;
     -fx-border-color: -border-card;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.3), 4, 0.4, 0, 1);
+    -fx-effect: dropshadow(gaussian, -shadow-soft, 4, 0.4, 0, 1);
 }
 
 .btn-small:hover {
     -fx-background-color: -accent-small-hover;
-    -fx-effect: dropshadow(gaussian, rgba(157, 123, 216, 0.5), 6, 0.6, 0, 1);
+    -fx-effect: dropshadow(gaussian, -glow-accent, 6, 0.6, 0, 1);
 }
 
 .btn-large {
     -fx-font-size: 12px;
     -fx-padding: 10 20;
-    -fx-effect: dropshadow(gaussian, rgba(226, 145, 181, 0.4), 6, 0, 0, 3);
+    -fx-effect: dropshadow(gaussian, -glow-warm, 6, 0, 0, 3);
 }
 
 .btn-large:hover {
-    -fx-background-color: linear-gradient(to bottom, #E291B5, #B794D4);
+    -fx-background-color: linear-gradient(to bottom, -accent-primary-bottom, -accent-primary-top);
     -fx-scale-x: 1.05;
     -fx-scale-y: 1.05;
-    -fx-effect: dropshadow(gaussian, rgba(125, 211, 232, 0.6), 10, 0, 0, 5);
+    -fx-effect: dropshadow(gaussian, -glow, 10, 0, 0, 5);
 }
 
 .btn-primary {
     -fx-background-color: linear-gradient(to bottom, -accent-primary-top, -accent-primary-bottom);
+    -fx-text-fill: -text-on-accent;
 }
 
 .btn-accent {
     -fx-background-color: -accent-flat;
+    -fx-text-fill: -text-on-accent;
 }
 
 .btn-neutral {
     -fx-background-color: -accent-neutral;
 }
 
+/* Both hover rules above paint a filled accent background, so the label switches to the
+ * on-accent color too (identical to -text-primary in the default palette - a no-op there,
+ * but needed for a light theme, where -text-primary is dark). */
+.btn-neutral:hover {
+    -fx-text-fill: -text-on-accent;
+}
+
 .btn-danger {
     -fx-background-color: -accent-danger;
+    -fx-text-fill: -text-on-accent;
+}
+
+/* Square-ish icon buttons in the top bar (Settings / Help). */
+.btn-icon {
+    -fx-padding: 10 14;
 }
 
 /* btn-neutral is transparent, and .btn-large has no border of its own (unlike .btn-small) -
@@ -273,7 +310,7 @@
 
 .text-field:focused, .text-area:focused, .combo-box:focused {
     -fx-border-color: -border-focus;
-    -fx-effect: dropshadow(gaussian, rgba(157, 123, 216, 0.4), 8, 0.5, 0, 0);
+    -fx-effect: dropshadow(gaussian, -glow-accent, 8, 0.5, 0, 0);
 }
 
 .tab-content-box {
@@ -341,7 +378,7 @@
 }
 
 .tab-pane .tab {
-    -fx-background-color: #3A294A;
+    -fx-background-color: -tab-surface;
     -fx-border-color: -border-tab;
     -fx-background-radius: 5 5 0 0;
     -fx-padding: 5 10;
@@ -371,7 +408,7 @@
 
 .split-pane {
     -fx-background-color: transparent;
-    -fx-border-color: #000000;
+    -fx-border-color: -border-split;
     -fx-border-width: 1;
 }
 
@@ -383,7 +420,7 @@
 }
 
 .split-pane > .split-pane-divider:hover {
-    -fx-background-color: #7A5B9A;
+    -fx-background-color: -divider-hover;
 }
 
 .titled-pane > .title {
@@ -423,4 +460,93 @@
 .combo-box-popup .list-cell:hover {
     -fx-background-color: -card-surface-hover;
     -fx-text-fill: -text-console;
+}
+
+/* === Console font size ===
+ * Applied as a class on the scene root by MainWindow (Settings -> Console font size), so
+ * existing and future console tabs pick it up at once. One rule per entry in
+ * Constants.CONSOLE_FONT_SIZES - JavaFX CSS has no size variables to do this generically.
+ */
+
+.console-font-10 .output-area { -fx-font-size: 10px; }
+.console-font-11 .output-area { -fx-font-size: 11px; }
+.console-font-12 .output-area { -fx-font-size: 12px; }
+.console-font-13 .output-area { -fx-font-size: 13px; }
+.console-font-14 .output-area { -fx-font-size: 14px; }
+.console-font-16 .output-area { -fx-font-size: 16px; }
+.console-font-18 .output-area { -fx-font-size: 18px; }
+.console-font-20 .output-area { -fx-font-size: 20px; }
+
+/* === Settings / Help dialogs === */
+
+.check-box {
+    -fx-text-fill: -text-primary;
+    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+}
+
+.check-box > .box {
+    -fx-background-color: -surface-base;
+    -fx-border-color: -border-default;
+    -fx-border-radius: 2;
+    -fx-background-radius: 2;
+}
+
+.check-box:focused > .box {
+    -fx-border-color: -border-focus;
+}
+
+.check-box:selected > .box > .mark {
+    -fx-background-color: -text-console;
+}
+
+.combo-box .list-cell {
+    -fx-text-fill: -text-console;
+    -fx-background-color: transparent;
+}
+
+.settings-note {
+    -fx-text-fill: -text-muted;
+    -fx-font-size: 11px;
+    -fx-font-style: italic;
+    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+}
+
+.help-content {
+    -fx-padding: 16;
+    -fx-spacing: 8;
+}
+
+.help-heading {
+    -fx-text-fill: -text-panel-header;
+    -fx-font-size: 14px;
+    -fx-font-weight: 700;
+    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+}
+
+.help-text {
+    -fx-text-fill: -text-primary;
+    -fx-font-size: 13px;
+    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+}
+
+.help-key {
+    -fx-text-fill: -text-accent;
+    -fx-font-size: 13px;
+    -fx-font-weight: 700;
+    -fx-font-family: 'Consolas', 'Courier New', monospace;
+}
+
+/* Read-only, still selectable/copyable values in the About tab (version, data folder). */
+.text-field.info-field {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 2 0;
+    -fx-text-fill: -text-console;
+}
+
+.tooltip {
+    -fx-background-color: -surface-panel-top;
+    -fx-text-fill: -text-primary;
+    -fx-border-color: -border-default;
+    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
 }

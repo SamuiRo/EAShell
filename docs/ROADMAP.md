@@ -294,8 +294,10 @@ Ordered by value per line of code.
 | --- | --- | --- |
 | **Single-instance lock** | ✅ Done — v1.2.10 | Two copies overwrite each other's `eashell_data.json` — last write wins, silently. `FileChannel.tryLock()` on a lock file under the data dir; a second launch shows a warning and exits before touching the data file. |
 | **Search / filter** | Not done | `TextField` above the list, filter before `refresh()`. Becomes more valuable now that groups exist. |
-| **Persist window geometry** | Not done | Window size, position, `SplitPane` divider, expanded groups (this is what would fix `ARCHITECTURE.md` §9's group-collapse-state gap). Store next to `eashell_data.json` in a separate `settings.json` — never mix UI state into the script file. |
-| **Keyboard shortcuts** | Not done | Ctrl+N new, Ctrl+F search, Ctrl+W close tab, Ctrl+R run selected. |
+| **Settings dialog + themes + help** | ✅ Done — v2.2.0 | `settings.json` (`AppSettings`/`SettingsRepository`), ⚙ dialog with live preview, five palette-only themes (Amethyst stays the default), ? Help dialog with an About tab. See `ARCHITECTURE.md` §7 for how themes are layered. |
+| **Interface languages** | ✅ Done — v2.2.0 | English (base) + Ukrainian via `ResourceBundle`; language picked in Settings, applied on restart. New language = one `.properties` file + one `Language` constant. See `ARCHITECTURE.md` §7a. |
+| **Persist window geometry** | ✅ Mostly done — v2.2.0 | Window size, position, maximized flag and `SplitPane` divider are saved to `settings.json` on close (toggle in Settings). **Not done:** expanded/collapsed groups — `ARCHITECTURE.md` §9's group-collapse-state gap is still open. |
+| **Keyboard shortcuts** | Partially done — v2.2.0 | Ctrl+N new, Ctrl+, settings, F1 help are in. Not done: Ctrl+F search (needs search first), Ctrl+W close tab, Ctrl+R run selected (there is no "selected" card yet). |
 | **Per-script shell** | Not done | A `shell` field (`powershell` / `cmd` / `sh`) on `ScriptEntry`. Would help the stdin trap about PowerShell swallowing input (§2, trap 5) and is cheap to add — one branch in `ProcessRunner.run()`. |
 | **Per-script environment variables** | Not done | `Map<String,String>` on `ScriptEntry` applied via `pb.environment()`. Already on the README roadmap. |
 | **Exit-code colouring** | Not done | Non-zero exit codes are currently plain text like everything else. A coloured tab title is enough; no output styling needed. |
@@ -311,8 +313,9 @@ the codebase in exchange for a narrow scenario.
 - **Full terminal emulator / ANSI rendering.** See §5.2. The moment this is on the table, the app is
   no longer a launcher.
 - **Plugin system / scripting API.** There is no extension audience.
-- **Theme editor.** The palette lives in `StyleManager`; a CSS file (item 15) is the right level of
-  configurability.
+- **Theme editor.** A handful of built-in palette files (v2.2.0, `styles/themes/`) is the right level
+  of configurability; a color picker per property is not. User-supplied theme files were also
+  considered and left out — they'd need validation for every missing property.
 - **Nested folder tree.** §1 is flat for a reason — a tree brings drag-and-drop, move semantics,
   path collisions and a whole management UI.
 - **Built-in scheduler / cron.** The OS already has one. A `schedule` field would mean the app must

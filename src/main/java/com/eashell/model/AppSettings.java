@@ -1,0 +1,179 @@
+package com.eashell.model;
+
+import com.eashell.util.Constants;
+import com.eashell.util.Language;
+import com.eashell.util.Theme;
+
+/**
+ * User preferences + remembered window state, persisted to settings.json next to (never
+ * inside) eashell_data.json - UI state must not be mixed into the script file.
+ *
+ * Gson builds instances through the no-arg constructor, so the field initializers below are
+ * the defaults for any field missing from the file (an older settings.json, or none at all).
+ * Values are stored as plain types (the theme as its enum name) and sanitized by
+ * {@link #normalize()}, so a hand-edited or outdated file can never break startup.
+ */
+public class AppSettings {
+    private String language = Language.DEFAULT.getCode();
+    private String theme = Theme.DEFAULT.name();
+    private int consoleFontSize = Constants.DEFAULT_CONSOLE_FONT_SIZE;
+    private boolean wrapConsoleText = true;
+    private boolean confirmDelete = true;
+    private boolean rememberWindow = true;
+
+    // Remembered window geometry - null until the window has been closed once.
+    private Double windowX;
+    private Double windowY;
+    private Double windowWidth;
+    private Double windowHeight;
+    private boolean windowMaximized;
+    private Double dividerPosition;
+
+    public AppSettings() {
+    }
+
+    public AppSettings copy() {
+        AppSettings c = new AppSettings();
+        c.language = language;
+        c.theme = theme;
+        c.consoleFontSize = consoleFontSize;
+        c.wrapConsoleText = wrapConsoleText;
+        c.confirmDelete = confirmDelete;
+        c.rememberWindow = rememberWindow;
+        c.windowX = windowX;
+        c.windowY = windowY;
+        c.windowWidth = windowWidth;
+        c.windowHeight = windowHeight;
+        c.windowMaximized = windowMaximized;
+        c.dividerPosition = dividerPosition;
+        return c;
+    }
+
+    /**
+     * Replaces out-of-range values with defaults. Called after every load.
+     */
+    public AppSettings normalize() {
+        language = Language.fromCode(language).getCode();
+        theme = Theme.fromId(theme).name();
+        if (!Constants.CONSOLE_FONT_SIZES.contains(consoleFontSize)) {
+            consoleFontSize = Constants.DEFAULT_CONSOLE_FONT_SIZE;
+        }
+        if (windowWidth != null && windowWidth < Constants.MIN_WINDOW_WIDTH) {
+            windowWidth = null;
+        }
+        if (windowHeight != null && windowHeight < Constants.MIN_WINDOW_HEIGHT) {
+            windowHeight = null;
+        }
+        if (dividerPosition != null && (dividerPosition < 0.1 || dividerPosition > 0.9)) {
+            dividerPosition = null;
+        }
+        return this;
+    }
+
+    /** Copies only the user-facing preferences (what the settings dialog edits), not geometry. */
+    public void applyPreferencesFrom(AppSettings other) {
+        language = other.language;
+        theme = other.theme;
+        consoleFontSize = other.consoleFontSize;
+        wrapConsoleText = other.wrapConsoleText;
+        confirmDelete = other.confirmDelete;
+        rememberWindow = other.rememberWindow;
+    }
+
+    public Language getLanguage() {
+        return Language.fromCode(language);
+    }
+
+    public void setLanguage(Language language) {
+        this.language = (language == null ? Language.DEFAULT : language).getCode();
+    }
+
+    public Theme getTheme() {
+        return Theme.fromId(theme);
+    }
+
+    public void setTheme(Theme theme) {
+        this.theme = (theme == null ? Theme.DEFAULT : theme).name();
+    }
+
+    public int getConsoleFontSize() {
+        return consoleFontSize;
+    }
+
+    public void setConsoleFontSize(int consoleFontSize) {
+        this.consoleFontSize = consoleFontSize;
+    }
+
+    public boolean isWrapConsoleText() {
+        return wrapConsoleText;
+    }
+
+    public void setWrapConsoleText(boolean wrapConsoleText) {
+        this.wrapConsoleText = wrapConsoleText;
+    }
+
+    public boolean isConfirmDelete() {
+        return confirmDelete;
+    }
+
+    public void setConfirmDelete(boolean confirmDelete) {
+        this.confirmDelete = confirmDelete;
+    }
+
+    public boolean isRememberWindow() {
+        return rememberWindow;
+    }
+
+    public void setRememberWindow(boolean rememberWindow) {
+        this.rememberWindow = rememberWindow;
+    }
+
+    public boolean hasWindowGeometry() {
+        return windowX != null && windowY != null && windowWidth != null && windowHeight != null;
+    }
+
+    public Double getWindowX() {
+        return windowX;
+    }
+
+    public Double getWindowY() {
+        return windowY;
+    }
+
+    public Double getWindowWidth() {
+        return windowWidth;
+    }
+
+    public Double getWindowHeight() {
+        return windowHeight;
+    }
+
+    public void setWindowGeometry(double x, double y, double width, double height) {
+        this.windowX = x;
+        this.windowY = y;
+        this.windowWidth = width;
+        this.windowHeight = height;
+    }
+
+    public void clearWindowGeometry() {
+        windowX = windowY = windowWidth = windowHeight = null;
+        windowMaximized = false;
+        dividerPosition = null;
+    }
+
+    public boolean isWindowMaximized() {
+        return windowMaximized;
+    }
+
+    public void setWindowMaximized(boolean windowMaximized) {
+        this.windowMaximized = windowMaximized;
+    }
+
+    public Double getDividerPosition() {
+        return dividerPosition;
+    }
+
+    public void setDividerPosition(Double dividerPosition) {
+        this.dividerPosition = dividerPosition;
+    }
+}

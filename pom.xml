@@ -5,7 +5,7 @@
 
     <groupId>com.ealshell</groupId>
     <artifactId>EAShell</artifactId>
-    <version>2.1.0</version>
+    <version>2.2.0</version>
 
     <name>EAShell</name>
     <url>http://www.example.com</url>
@@ -71,6 +71,26 @@
     </dependencies>
 
     <build>
+        <!-- Only eashell.properties is filtered (it carries ${project.version} for the About
+             tab). Everything else - notably the binary app.ico / app.png - must stay
+             unfiltered, or Maven would corrupt it. -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>eashell.properties</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <excludes>
+                    <exclude>eashell.properties</exclude>
+                </excludes>
+            </resource>
+        </resources>
+
         <pluginManagement>
             <plugins>
                 <plugin>
@@ -80,6 +100,10 @@
                 <plugin>
                     <artifactId>maven-resources-plugin</artifactId>
                     <version>3.3.1</version>
+                    <configuration>
+                        <!-- Translations (i18n/*.properties) and eashell.properties are UTF-8. -->
+                        <propertiesEncoding>UTF-8</propertiesEncoding>
+                    </configuration>
                 </plugin>
                 <plugin>
                     <artifactId>maven-compiler-plugin</artifactId>
@@ -224,12 +248,12 @@
                                 </opts>
                             </jre>
                             <versionInfo>
-                                <fileVersion>2.1.0.0</fileVersion>
-                                <txtFileVersion>2.1.0</txtFileVersion>
+                                <fileVersion>2.2.0.0</fileVersion>
+                                <txtFileVersion>2.2.0</txtFileVersion>
                                 <fileDescription>EAShell - Command Line Interface Launcher</fileDescription>
                                 <copyright>Copyright © 2025</copyright>
-                                <productVersion>2.1.0.0</productVersion>
-                                <txtProductVersion>2.1.0</txtProductVersion>
+                                <productVersion>2.2.0.0</productVersion>
+                                <txtProductVersion>2.2.0</txtProductVersion>
                                 <productName>EAShell</productName>
                                 <internalName>EAShell</internalName>
                                 <originalFilename>EAShell.exe</originalFilename>

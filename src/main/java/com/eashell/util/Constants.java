@@ -3,6 +3,7 @@ package com.eashell.util;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 
 public class Constants {
     // Files
@@ -17,6 +18,8 @@ public class Constants {
     public static final Path LEGACY_DATA_FILE =
             AppPaths.isPortable() ? DATA_FILE : Path.of(DATA_FILE_NAME);
     public static final Path LOCK_FILE = DATA_DIR.resolve("eashell.lock");
+    // UI preferences + window geometry - a separate file, never mixed into the script list.
+    public static final Path SETTINGS_FILE = DATA_DIR.resolve("settings.json");
 
     // Buffer settings
     public static final int MAX_BUFFER_SIZE = 10000;
@@ -36,17 +39,23 @@ public class Constants {
     public static final int WINDOW_HEIGHT = 800;
     public static final double SPLIT_PANE_DIVIDER_POSITION = 0.4;
     public static final double SCROLL_SPEED_FACTOR = 4;
+    // Restored geometry smaller than this is treated as garbage and ignored.
+    public static final int MIN_WINDOW_WIDTH = 600;
+    public static final int MIN_WINDOW_HEIGHT = 400;
+    public static final int SETTINGS_DIALOG_WIDTH = 460;
+    public static final int HELP_DIALOG_WIDTH = 620;
+    public static final int HELP_DIALOG_HEIGHT = 480;
 
-    // UI texts
+    // Console font sizes offered in Settings. Each needs a matching .console-font-<n> rule in
+    // app.css - JavaFX CSS has no variables for sizes, only for colors.
+    public static final List<Integer> CONSOLE_FONT_SIZES = List.of(10, 11, 12, 13, 14, 16, 18, 20);
+    public static final int DEFAULT_CONSOLE_FONT_SIZE = 12;
+    public static final String CONSOLE_FONT_CLASS_PREFIX = "console-font-";
+
+    // UI texts - only the brand. Everything a user reads lives in the translation bundles
+    // (src/main/resources/i18n/messages*.properties), looked up through I18n.t(key).
     public static final String APP_TITLE = "EA Shell";
-    public static final String PORTABLE_TITLE_SUFFIX = " (portable)";
     public static final String TITLE_LABEL = "⚡ Shell";
-    public static final String SCRIPTS_HEADER = "📋 SCRIPTS";
-    public static final String OUTPUT_HEADER = "📟 CONSOLE";
-    public static final String STDIN_PROMPT = "Type input and press Enter to send it to the running process...";
-    public static final String UNGROUPED_LABEL = "Ungrouped";
-    public static final String GROUP_RUN_BUTTON = "▶ RUN GROUP";
-    public static final String GROUP_FIELD_PROMPT = "Ungrouped";
 
     // Emojis
     public static final String STATUS_RUNNING = "🟢";

@@ -1,6 +1,7 @@
 package com.eashell.ui.components;
 
 import com.eashell.model.ScriptEntry;
+import com.eashell.util.I18n;
 import com.eashell.util.StyleManager;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -144,15 +145,15 @@ public class ScriptCard extends VBox {
         buttonBox.setPadding(new Insets(8, 0, 0, 0)); // Top padding
 
         // === RUN BUTTON ===
-        Button runBtn = StyleManager.createSmallButton("▶ RUN", StyleManager.BTN_ACCENT);
+        Button runBtn = StyleManager.createSmallButton(I18n.t("card.run"), StyleManager.BTN_ACCENT);
         runBtn.setOnAction(e -> onRun.accept(entry)); // Calls handleRunScript() in MainWindow
 
         // === EDIT BUTTON ===
-        Button editBtn = StyleManager.createSmallButton("✎ EDIT", StyleManager.BTN_NEUTRAL);
+        Button editBtn = StyleManager.createSmallButton(I18n.t("card.edit"), StyleManager.BTN_NEUTRAL);
         editBtn.setOnAction(e -> onEdit.accept(entry)); // Opens edit dialog
 
         // === DELETE BUTTON ===
-        Button deleteBtn = StyleManager.createSmallButton("✖ DELETE", StyleManager.BTN_DANGER);
+        Button deleteBtn = StyleManager.createSmallButton(I18n.t("card.delete"), StyleManager.BTN_DANGER);
         deleteBtn.setOnAction(e -> onDelete.accept(entry)); // Opens confirmation dialog
 
         buttonBox.getChildren().addAll(runBtn, editBtn, deleteBtn);

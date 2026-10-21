@@ -34,7 +34,7 @@ themselves. All ten were fixed in v2.0.1; see the status table for exact version
 | 14 | `ProcessRunner` coupled to JavaFX widgets | Open — blocks real `ProcessRunner` tests |
 | 15 | Styling split between inline strings and synthetic stylesheet | ✅ Fixed — v1.2.9 |
 | 16 | Palette constants misleading | ✅ Fixed — v1.2.9 |
-| 17 | Version duplicated in three places | Open |
+| 17 | Version duplicated in three places | Open — v2.2.0's About tab reads the version from a Maven-filtered `eashell.properties`, so it adds no fourth copy; the three originals remain |
 | 18 | Stale/empty build files, groupId typo | Open |
 | 19 | `TopBar` polls once a second forever | Open |
 | 20 | No real tests | Partially fixed — v1.2.6 added `ScriptEntry`/`ScriptRepository` coverage; `ProcessRunner` still blocked by item 14 |

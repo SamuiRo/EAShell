@@ -2,6 +2,7 @@ package com.eashell.ui.components;
 
 import com.eashell.model.ScriptEntry;
 import com.eashell.util.Constants;
+import com.eashell.util.I18n;
 import com.eashell.util.StyleManager;
 import javafx.event.Event;
 import javafx.geometry.Insets;
@@ -72,7 +73,7 @@ public class ScriptListPanel extends VBox {
         getStyleClass().add("side-panel");
 
         // === HEADER "📋 SCRIPTS" ===
-        Label header = new Label(Constants.SCRIPTS_HEADER); // "📋 SCRIPTS"
+        Label header = new Label(I18n.t("scripts.header")); // "📋 SCRIPTS"
         header.getStyleClass().add("panel-header"); // Purple glowing text
 
         // === SCROLLABLE AREA ===
@@ -129,7 +130,7 @@ public class ScriptListPanel extends VBox {
 
         Map<String, List<ScriptEntry>> byGroup = entries.stream()
                 .collect(Collectors.groupingBy(
-                        e -> e.getGroup() == null ? Constants.UNGROUPED_LABEL : e.getGroup(),
+                        e -> e.getGroup() == null ? I18n.t("scripts.ungrouped") : e.getGroup(),
                         TreeMap::new, Collectors.toList()));
 
         byGroup.forEach((groupName, groupEntries) ->
@@ -167,7 +168,7 @@ public class ScriptListPanel extends VBox {
         Label nameLabel = new Label(groupName);
         nameLabel.getStyleClass().add("group-header-label");
 
-        Button runGroupBtn = StyleManager.createSmallButton(Constants.GROUP_RUN_BUTTON, StyleManager.BTN_ACCENT);
+        Button runGroupBtn = StyleManager.createSmallButton(I18n.t("scripts.runGroup"), StyleManager.BTN_ACCENT);
         runGroupBtn.setOnAction(e -> onRunGroup.accept(groupEntries));
         // Without this, clicking the button also toggles the TitledPane's expand/collapse.
         runGroupBtn.setOnMouseClicked(Event::consume);
@@ -184,7 +185,7 @@ public class ScriptListPanel extends VBox {
      * Hints to click "NEW SCRIPT" to get started.
      */
     private void showEmptyMessage() {
-        Label emptyLabel = new Label("No scripts added yet.\nClick 'NEW SCRIPT' to get started.");
+        Label emptyLabel = new Label(I18n.t("scripts.empty"));
         emptyLabel.getStyleClass().add("empty-list-label"); // Gray centered text
         emptyLabel.setAlignment(Pos.CENTER);
         scriptListContainer.getChildren().add(emptyLabel);

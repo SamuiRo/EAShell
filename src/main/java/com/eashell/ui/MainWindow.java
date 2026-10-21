@@ -1,15 +1,22 @@
 package com.eashell.ui;
 
+import com.eashell.model.AppSettings;
 import com.eashell.model.ScriptEntry;
 import com.eashell.model.ScriptRepository;
+import com.eashell.model.SettingsRepository;
 import com.eashell.service.ProcessRunner;
 import com.eashell.ui.components.OutputPanel;
 import com.eashell.ui.components.ScriptListPanel;
 import com.eashell.ui.components.TopBar;
 import com.eashell.ui.dialogs.DeleteConfirmDialog;
+import com.eashell.ui.dialogs.DialogButtons;
+import com.eashell.ui.dialogs.HelpDialog;
 import com.eashell.ui.dialogs.ScriptDialog;
+import com.eashell.ui.dialogs.SettingsDialog;
 import com.eashell.util.AppPaths;
 import com.eashell.util.Constants;
+import com.eashell.util.I18n;
+import com.eashell.util.Language;
 import com.eashell.util.StyleManager;
 import javafx.application.Platform;
 import javafx.scene.Scene;
@@ -17,7 +24,11 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TextArea;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.BorderPane;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 
 import java.util.List;
@@ -35,7 +46,7 @@ import java.util.concurrent.TimeUnit;
  *
  * Window structure:
  * ┌──────────────────────────────────────────────────────────┐
- * │ TopBar: ⚡ Shell  Running: 2      [+ NEW] [⏹ STOP ALL]    │ <- Top panel
+ * │ TopBar: ⚡ Shell  Running: 2  [+ NEW] [⏹ STOP ALL] [⚙] [?] │ <- Top panel
  * ├────────────────────────┬─────────────────────────────────┤
  * │ ScriptListPanel        │ OutputPanel                     │
  * │ ┌────────────────────┐ │ ┌─────────────────────────────┐ │
@@ -66,7 +77,13 @@ public class MainWindow {
     // Thread pool for executing scripts in the background
     private final ExecutorService executorService;
 
+    // User preferences + remembered window geometry (settings.json, separate from the scripts)
+    private final SettingsRepository settingsRepository;
+    private final AppSettings settings;
+
     // UI components
+    private BorderPane root;                 // Scene root - carries the console-font-<n> class
+    private SplitPane splitPane;             // Left/right divider, remembered across runs
     private ScriptListPanel scriptListPanel; // Left panel with script list
     private OutputPanel outputPanel;         // Right panel with output
 
@@ -74,6 +91,11 @@ public class MainWindow {
         this.primaryStage = primaryStage;
         this.repository = new ScriptRepository();
         this.runningProcesses = new ConcurrentHashMap<>();
+        this.settingsRepository = new SettingsRepository();
+        this.settings = settingsRepository.load();
+
+        // Before anything is built, so every dialog opened later already uses the chosen theme.
+        StyleManager.setTheme(settings.getTheme());
 
         // Bounded so running a whole group of scripts can't spawn unlimited threads,
         // OS processes and console tabs at once - excess runs just queue.
@@ -92,27 +114,26 @@ public class MainWindow {
      */
     public void show() {
         primaryStage.setTitle(Constants.APP_TITLE // "EA Shell"
-                + (AppPaths.isPortable() ? Constants.PORTABLE_TITLE_SUFFIX : ""));
+                + (AppPaths.isPortable() ? I18n.t("app.portableSuffix") : ""));
 
         // Data file was invalid JSON and got reset - tell the user before anything else,
         // since otherwise an empty script list with no explanation looks like data loss.
         if (repository.wasDataFileCorrupt()) {
-            new Alert(Alert.AlertType.WARNING,
-                    "Your saved script list was corrupted and could not be read, so it was reset "
-                            + "to empty.\n\nThe broken file was saved as:\n"
-                            + repository.getCorruptDataFileBackupPath())
-                    .showAndWait();
+            DialogButtons.messageBox(Alert.AlertType.WARNING,
+                    I18n.t("app.dataCorrupt", repository.getCorruptDataFileBackupPath())).showAndWait();
         }
 
         // === MAIN CONTAINER (BorderPane) ===
         // Allows positioning elements: top, center, bottom, left, right
-        BorderPane root = new BorderPane();
+        root = new BorderPane();
         root.getStyleClass().add("app-root"); // Dark gradient background
 
         // === TOP PANEL ===
         TopBar topBar = new TopBar(
                 this::handleAddScript,      // Callback for "+ NEW SCRIPT" button
                 this::handleStopAll,        // Callback for "⏹ STOP ALL" button
+                this::handleOpenSettings,   // Callback for "⚙ SETTINGS" button
+                this::handleOpenHelp,       // Callback for "? HELP" button
                 runningProcesses::size      // Function to get number of processes
         );
         root.setTop(topBar); // Position at top
@@ -121,7 +142,7 @@ public class MainWindow {
         // Allows resizing left/right sections by dragging the divider
         // Styled via the .split-pane rule in app.css - SplitPane already carries that
         // style class by default, nothing to add here.
-        SplitPane splitPane = new SplitPane();
+        splitPane = new SplitPane();
 
         // === LEFT PANEL - SCRIPT LIST ===
         scriptListPanel = new ScriptListPanel(
@@ -137,18 +158,28 @@ public class MainWindow {
         // Add panels to SplitPane
         splitPane.getItems().addAll(scriptListPanel, outputPanel);
 
-        // Set initial divider position (40% left, 60% right)
-        splitPane.setDividerPositions(Constants.SPLIT_PANE_DIVIDER_POSITION); // 0.4 = 40%
+        // Initial divider position: the remembered one, else 40% left / 60% right
+        boolean restoreDivider = settings.isRememberWindow() && settings.getDividerPosition() != null;
+        splitPane.setDividerPositions(restoreDivider
+                ? settings.getDividerPosition()
+                : Constants.SPLIT_PANE_DIVIDER_POSITION); // 0.4 = 40%
 
         root.setCenter(splitPane); // Position in center
 
         // === CREATE SCENE AND WINDOW ===
         Scene scene = new Scene(root, Constants.WINDOW_WIDTH, Constants.WINDOW_HEIGHT); // 1400x800
-        scene.getStylesheets().add(getClass().getResource("/styles/app.css").toExternalForm());
+        // app.css + the active theme's palette, kept in sync whenever the theme changes
+        StyleManager.attachStylesheets(scene);
         primaryStage.setScene(scene);
+        applyVisualSettings(settings);
+        registerShortcuts(scene);
+        restoreWindowGeometry();
 
-        // Window close handler - stop all processes
-        primaryStage.setOnCloseRequest(e -> cleanup());
+        // Window close handler - remember geometry, then stop all processes
+        primaryStage.setOnCloseRequest(e -> {
+            saveWindowState();
+            cleanup();
+        });
 
         // Load scripts from JSON file
         refreshScriptList();
@@ -196,8 +227,8 @@ public class MainWindow {
      * Shows confirmation dialog before deletion.
      */
     private void handleDeleteScript(ScriptEntry entry) {
-        // Show confirmation dialog
-        if (DeleteConfirmDialog.confirm(entry)) {
+        // Show confirmation dialog (unless turned off in Settings)
+        if (!settings.isConfirmDelete() || DeleteConfirmDialog.confirm(entry)) {
             repository.remove(entry);    // Remove from JSON
             refreshScriptList();         // Update card list
         }
@@ -286,6 +317,121 @@ public class MainWindow {
         scriptListPanel.getStatusLabels().forEach((id, label) ->
                 StyleManager.setStoppedStatus(label)
         );
+    }
+
+    /**
+     * OPEN SETTINGS
+     *
+     * Called from the "⚙ SETTINGS" button or Ctrl+,. The dialog previews visual changes
+     * live through applyVisualSettings; on Cancel the saved settings are re-applied, which
+     * undoes the preview.
+     */
+    private void handleOpenSettings() {
+        SettingsDialog.show(primaryStage, settings, this::applyVisualSettings).ifPresentOrElse(edited -> {
+            boolean languageChanged = edited.getLanguage() != settings.getLanguage();
+            settings.applyPreferencesFrom(edited);
+            if (!settings.isRememberWindow()) {
+                settings.clearWindowGeometry(); // don't keep stale geometry around unused
+            }
+            settingsRepository.save(settings);
+            applyVisualSettings(settings);
+            if (languageChanged) {
+                // The UI language is fixed for the session (see I18n) - say so, in the
+                // language the user just picked, since that's the one they can read.
+                Language picked = settings.getLanguage();
+                Language current = I18n.getLanguage();
+                I18n.setLanguage(picked);
+                Alert alert = DialogButtons.messageBox(Alert.AlertType.INFORMATION,
+                        I18n.t("settings.restart.content", picked.toString()));
+                alert.setHeaderText(I18n.t("settings.restart.title"));
+                alert.initOwner(primaryStage);
+                I18n.setLanguage(current);
+                alert.showAndWait();
+            }
+        }, () -> applyVisualSettings(settings));
+    }
+
+    /**
+     * OPEN HELP
+     *
+     * Called from the "? HELP" button or F1.
+     */
+    private void handleOpenHelp() {
+        HelpDialog.show(primaryStage);
+    }
+
+    /**
+     * APPLY VISUAL SETTINGS
+     *
+     * Theme, console font size and line wrapping. Used both for the saved settings and for
+     * the Settings dialog's not-yet-saved live preview.
+     */
+    private void applyVisualSettings(AppSettings s) {
+        StyleManager.setTheme(s.getTheme());
+        root.getStyleClass().removeIf(c -> c.startsWith(Constants.CONSOLE_FONT_CLASS_PREFIX));
+        root.getStyleClass().add(Constants.CONSOLE_FONT_CLASS_PREFIX + s.getConsoleFontSize());
+        outputPanel.setWrapText(s.isWrapConsoleText());
+    }
+
+    /**
+     * KEYBOARD SHORTCUTS
+     *
+     * Ctrl+N new script, Ctrl+, settings, F1 help. Keep HelpContent.SHORTCUTS in sync.
+     */
+    private void registerShortcuts(Scene scene) {
+        scene.getAccelerators().put(
+                new KeyCodeCombination(KeyCode.N, KeyCombination.SHORTCUT_DOWN), this::handleAddScript);
+        scene.getAccelerators().put(
+                new KeyCodeCombination(KeyCode.COMMA, KeyCombination.SHORTCUT_DOWN), this::handleOpenSettings);
+        scene.getAccelerators().put(
+                new KeyCodeCombination(KeyCode.F1), this::handleOpenHelp);
+    }
+
+    /**
+     * RESTORE WINDOW GEOMETRY
+     *
+     * Size always comes back if remembered; position only if it still lands on a connected
+     * screen (a monitor unplugged since last time would otherwise open the window off-screen).
+     */
+    private void restoreWindowGeometry() {
+        if (!settings.isRememberWindow() || !settings.hasWindowGeometry()) {
+            return;
+        }
+        double x = settings.getWindowX();
+        double y = settings.getWindowY();
+        double w = settings.getWindowWidth();
+        double h = settings.getWindowHeight();
+
+        primaryStage.setWidth(w);
+        primaryStage.setHeight(h);
+        if (!Screen.getScreensForRectangle(x, y, w, h).isEmpty()) {
+            primaryStage.setX(x);
+            primaryStage.setY(y);
+        }
+        primaryStage.setMaximized(settings.isWindowMaximized());
+    }
+
+    /**
+     * SAVE WINDOW STATE
+     *
+     * Called on window close. While maximized the stage reports the maximized bounds, so the
+     * last normal geometry is kept as-is and only the maximized flag is updated - that way
+     * un-maximizing after the next start returns to the size the user actually chose.
+     */
+    private void saveWindowState() {
+        if (!settings.isRememberWindow()) {
+            return;
+        }
+        settings.setWindowMaximized(primaryStage.isMaximized());
+        if (!primaryStage.isMaximized() && !primaryStage.isIconified()) {
+            settings.setWindowGeometry(primaryStage.getX(), primaryStage.getY(),
+                    primaryStage.getWidth(), primaryStage.getHeight());
+        }
+        double[] dividers = splitPane.getDividerPositions();
+        if (dividers.length > 0) {
+            settings.setDividerPosition(dividers[0]);
+        }
+        settingsRepository.save(settings);
     }
 
     /**

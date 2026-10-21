@@ -3,6 +3,7 @@ package com.eashell.ui.components;
 import com.eashell.model.ScriptEntry;
 import com.eashell.service.ProcessRunner;
 import com.eashell.util.Constants;
+import com.eashell.util.I18n;
 import com.eashell.util.StyleManager;
 import javafx.geometry.Insets;
 import javafx.scene.control.*;
@@ -36,6 +37,10 @@ public class OutputPanel extends VBox {
     // Container for all tabs with output from different scripts
     private final TabPane outputTabPane;
 
+    // Settings -> "Wrap long lines in the console"; applied to new tabs and, via
+    // setWrapText(), to the ones already open.
+    private boolean wrapText = true;
+
     public OutputPanel() {
         // Spacing between panel elements
         setSpacing(10);
@@ -45,7 +50,7 @@ public class OutputPanel extends VBox {
         getStyleClass().add("side-panel");
 
         // === HEADER "📟 CONSOLE" ===
-        Label header = new Label(Constants.OUTPUT_HEADER); // "📟 CONSOLE"
+        Label header = new Label(I18n.t("console.header")); // "📟 CONSOLE"
         header.getStyleClass().add("panel-header"); // Purple glowing text
 
         // === TAB CONTAINER ===
@@ -89,7 +94,7 @@ public class OutputPanel extends VBox {
         // === TEXT AREA FOR CONSOLE OUTPUT ===
         TextArea outputArea = new TextArea();
         outputArea.setEditable(false); // Read-only
-        outputArea.setWrapText(true); // Wrap long lines
+        outputArea.setWrapText(wrapText); // Wrap long lines (user setting)
         outputArea.getStyleClass().add("output-area"); // Monospace font, dark background
 
         // TextArea stretches to full available tab height
@@ -99,7 +104,7 @@ public class OutputPanel extends VBox {
         // Lets the user answer a prompt from the running process (e.g. "y/n?"). Styled by
         // the .text-field rule in app.css - TextField carries that style class by default.
         TextField inputField = new TextField();
-        inputField.setPromptText(Constants.STDIN_PROMPT);
+        inputField.setPromptText(I18n.t("console.stdinPrompt"));
         inputField.setOnAction(e -> {
             String line = inputField.getText();
             if (!line.isEmpty()) {
@@ -149,7 +154,7 @@ public class OutputPanel extends VBox {
         HBox controlBox = new HBox(8); // 8px between buttons
 
         // === STOP BUTTON ===
-        Button stopBtn = StyleManager.createSmallButton("⏹ STOP", StyleManager.BTN_DANGER);
+        Button stopBtn = StyleManager.createSmallButton(I18n.t("console.stop"), StyleManager.BTN_DANGER);
         stopBtn.setOnAction(e -> {
             // Check that runner is not null before calling stop()
             if (runner != null) {
@@ -158,11 +163,23 @@ public class OutputPanel extends VBox {
         });
 
         // === CLEAR BUTTON ===
-        Button clearBtn = StyleManager.createSmallButton("🗑 CLEAR", StyleManager.BTN_NEUTRAL);
+        Button clearBtn = StyleManager.createSmallButton(I18n.t("console.clear"), StyleManager.BTN_NEUTRAL);
         clearBtn.setOnAction(e -> outputArea.clear()); // Clear text in TextArea
 
         controlBox.getChildren().addAll(stopBtn, clearBtn);
         return controlBox;
+    }
+
+    /**
+     * LINE WRAPPING
+     *
+     * Applies the wrap setting to every open console tab and remembers it for new ones.
+     */
+    public void setWrapText(boolean wrapText) {
+        this.wrapText = wrapText;
+        for (Tab tab : outputTabPane.getTabs()) {
+            getOutputAreaFromTab(tab).setWrapText(wrapText);
+        }
     }
 
     /**

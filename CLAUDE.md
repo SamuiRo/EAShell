@@ -7,9 +7,10 @@ Guidance for Claude Code when working in this repository.
 EAShell — a JavaFX 17 desktop launcher for shell commands. The user stores named *scripts*
 (working directory + ordered list of commands, optionally grouped), runs them with one click,
 answers prompts via stdin, and watches merged stdout/stderr in per-script console tabs. Scripts
-persist to a JSON file under the user's profile.
+persist to a JSON file under the user's profile; UI preferences (theme, console font, window
+geometry...) to a separate `settings.json` beside it.
 
-~1700 lines, 15 classes, no framework beyond JavaFX + Gson. Single-window, no network, no database.
+~3300 lines (wc, incl. comments), 26 classes, English + Ukrainian UI, no framework beyond JavaFX + Gson. Single-window, no network, no database.
 Also ships as a self-contained Windows app-image (`scripts/package.ps1` → jpackage) that needs no
 system Java.
 
@@ -50,9 +51,11 @@ App (Application)
  ├── SingleInstanceLock ............. FileChannel lock, checked before anything else builds
  └── MainWindow ..................... composition root; owns ALL coordination
       ├── ScriptRepository ......... in-memory List + Gson ⇄ %USERPROFILE%\.eashell\eashell_data.json
+      ├── SettingsRepository ....... AppSettings ⇄ settings.json (same dir); applied by applyVisualSettings
       ├── runningProcesses ......... ConcurrentHashMap<scriptId, ProcessRunner>
       ├── executorService .......... bounded pool (8), daemon threads
-      ├── TopBar ................... title, "Running: N" (1s Timer poll), NEW / STOP ALL
+      ├── TopBar ................... title, "Running: N" (1s Timer poll), NEW / STOP ALL / ⚙ / ?
+      ├── SettingsDialog, HelpDialog  opened from TopBar or Ctrl+, / F1
       ├── ScriptListPanel .......... left 40%: TitledPane per group → ScriptCard, id→card map
       └── OutputPanel .............. right 60%: TabPane, one tab per run, stdin field per tab
 ```
@@ -101,11 +104,25 @@ Two rules that govern every change here:
   `BTN_DANGER`, not by hue) plus the button/label factory methods. Hover and focus states are real
   CSS `:hover`/`:focused` rules, not JS listeners that replace the whole style string.
 - **Dialogs need the stylesheet attached explicitly.** A `Dialog` owns its own `Scene` and does not
-  inherit the main window's stylesheet — see `ScriptDialog.showDialog()` for the pattern
-  (`dialogPane.getStylesheets().add(...)`). Forgetting this silently falls back to default Modena
-  styling; it won't error.
-- **All sizes, timeouts, labels and emoji go in `Constants.java`.** No magic numbers or literal UI
-  strings in components.
+  inherit the main window's stylesheet — call `StyleManager.attachStylesheets(dialogPane)` (see
+  `ScriptDialog.showDialog()`), which binds it to app.css **plus the active theme**. Never add
+  `app.css` by hand any more: that dialog would ignore the theme. Forgetting it entirely silently
+  falls back to default Modena styling; it won't error.
+- **Themes are palette-only.** `app.css`'s `.root` block is the default (Amethyst) palette;
+  `styles/themes/*.css` only redefine those custom properties. So **no color literal in any rule**
+  — add a property to `.root` (and to every theme file, or it inherits Amethyst's value) instead.
+  `Daylight` is light: text on filled buttons uses `-text-on-accent`, not `-text-primary`.
+- **All sizes, timeouts and status emoji go in `Constants.java`; every text a user reads goes in the
+  translation bundles** (`src/main/resources/i18n/messages.properties` = English base,
+  `messages_uk.properties` = Ukrainian), looked up with `I18n.t("key")` / `I18n.t("key", args)`.
+  No magic numbers or literal UI strings in components. A new key goes into **every**
+  `messages*.properties` file — `I18nTest` fails the build otherwise. In a value that has a `{0}`
+  placeholder an ASCII `'` must be doubled (`''`); Ukrainian text uses `’` instead.
+- **Dialog buttons: `DialogButtons.ok()/cancel()/close()`, never `ButtonType.OK`.** JavaFX's own
+  button text has no Ukrainian translation. Plain message boxes: `DialogButtons.messageBox(...)`.
+- **The UI language is fixed per session** (`App.start` reads it from `settings.json`); changing it
+  in Settings asks for a restart. Adding a language = one `messages_<code>.properties` + one
+  `Language` enum constant, no other code.
 - Doc comments in the UI package use ASCII box drawings of the widget tree. Match that style when
   adding a component — it is the codebase's house documentation format.
 - Class-level comments are in English; `util/UI.md` and `util/style_guide/` are in Ukrainian (and
@@ -159,7 +176,9 @@ Still-open traps:
 
 - `eashell_data.json` (repo root, legacy) and `%USERPROFILE%\.eashell\eashell_data.json` (current
   location), and `EAShell\data\eashell_data.json` inside any portable copy — the user's real script list with real local paths. Git-ignored. **Never read, edit,
-  commit, or use its contents as example data.** If you need fixture data, invent it.
+  commit, or use its contents as example data.** If you need fixture data, invent it. The same
+  applies to `settings.json` beside it. To run the app against fixture data, pass
+  `-Deashell.data.dir=<some temp dir>` — that also keeps the single-instance lock separate.
 - `target/`, `dist/`, `.tools/` — build output, the installed portable app (with the user's data in
   `dist/EAShell/data/`), and downloaded JDK/Maven.
 - `dependency-reduced-pom.xml` — stale leftover from a removed shade plugin; it does not affect the

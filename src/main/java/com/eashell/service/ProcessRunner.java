@@ -2,6 +2,7 @@ package com.eashell.service;
 
 import com.eashell.model.ScriptEntry;
 import com.eashell.util.Constants;
+import com.eashell.util.I18n;
 import javafx.application.Platform;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TextArea;
@@ -47,7 +48,7 @@ public class ProcessRunner implements Runnable {
             for (String command : entry.getCommands()) {
                 if (!running) break;
 
-                appendOutput(">>> Executing: " + command + "\n");
+                appendOutput(I18n.t("runner.executing", command) + "\n");
 
                 ProcessBuilder pb = new ProcessBuilder();
                 pb.directory(new File(entry.getWorkingDir()));
@@ -76,18 +77,18 @@ public class ProcessRunner implements Runnable {
                 closeWriter();
 
                 flushBuffer();
-                appendOutput("\n>>> Exit code: " + exitCode + "\n\n");
+                appendOutput("\n" + I18n.t("runner.exitCode", String.valueOf(exitCode)) + "\n\n");
 
                 if (!running) break;
             }
             // Only a natural finish gets the success title - if running is false here, the
             // loop broke early because of stop(), which already set its own tab title.
             if (running) {
-                appendOutput(">>> All commands completed.\n");
+                appendOutput(I18n.t("runner.completed") + "\n");
                 Platform.runLater(() -> tab.setText(entry.getName() + " " + Constants.STATUS_SUCCESS));
             }
         } catch (Exception e) {
-            appendOutput("\n>>> ERROR: " + e.getMessage() + "\n");
+            appendOutput("\n" + I18n.t("runner.error", String.valueOf(e.getMessage())) + "\n");
             Platform.runLater(() -> tab.setText(entry.getName() + " " + Constants.STATUS_ERROR));
         } finally {
             running = false;
@@ -111,7 +112,7 @@ public class ProcessRunner implements Runnable {
             flushBuffer();
         } catch (IOException e) {
             if (running) {
-                appendOutput("\n>>> Error reading output: " + e.getMessage() + "\n");
+                appendOutput("\n" + I18n.t("runner.readError", String.valueOf(e.getMessage())) + "\n");
             }
         }
     }
@@ -197,7 +198,7 @@ public class ProcessRunner implements Runnable {
     public void sendInput(String line) {
         BufferedWriter currentWriter = writer;
         if (currentWriter == null) {
-            appendOutput(">>> No running process to receive input.\n");
+            appendOutput(I18n.t("runner.noProcess") + "\n");
             return;
         }
         try {
@@ -206,7 +207,7 @@ public class ProcessRunner implements Runnable {
             currentWriter.flush(); // without flush the child just hangs waiting for input
             appendOutput(">>> " + line + "\n"); // local echo - the child does not echo stdin itself
         } catch (IOException e) {
-            appendOutput("\n>>> Error sending input: " + e.getMessage() + "\n");
+            appendOutput("\n" + I18n.t("runner.inputError", String.valueOf(e.getMessage())) + "\n");
         }
     }
 
@@ -254,7 +255,7 @@ public class ProcessRunner implements Runnable {
             Thread.currentThread().interrupt();
         }
 
-        appendOutput("\n>>> Process terminated by user.\n");
+        appendOutput("\n" + I18n.t("runner.terminated") + "\n");
         flushBuffer();
         Platform.runLater(() -> tab.setText(entry.getName() + " " + Constants.STATUS_TERMINATED));
     }

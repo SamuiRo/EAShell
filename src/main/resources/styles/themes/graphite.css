@@ -1,0 +1,47 @@
+/* Graphite - neutral dark grey with a classic green terminal console. Palette only. */
+.root {
+    -surface-base: #1e1e1e;
+    -surface-console: #0c0c0c;
+    -surface-panel-top: #2a2a2a;
+    -surface-panel-bottom: #181818;
+    -card-surface: #333333;
+    -card-surface-hover: #404040;
+    -dialog-surface-top: #2a2a2a;
+
+    -border-default: #3c3c3c;
+    -border-focus: #7a7a7a;
+    -border-card: #555555;
+    -border-card-hover: #4ade80;
+    -border-tab: #3a3a3a;
+
+    -text-primary: #e5e5e5;
+    -text-secondary: #b3b3b3;
+    -text-muted: #7a7a7a;
+    -text-accent: #e5c07b;
+    -text-console: #4ade80;
+    -text-header: #f5f5f5;
+    -text-header-accent: #e5c07b;
+    -text-panel-header: #9ae6b4;
+
+    -accent-primary-top: #22c55e;
+    -accent-primary-bottom: #15803d;
+    -accent-flat: #2f855a;
+    -accent-danger: #dc2626;
+    -accent-small-hover: #525252;
+
+    -bg-gradient-top: #141414;
+    -bg-gradient-bottom: #232323;
+
+    -text-on-accent: #f5f5f5;
+    -title-gradient-start: #4ade80;
+    -title-gradient-end: #a3e635;
+    -top-bar-surface: rgba(42, 42, 42, 0.92);
+    -tab-surface: #2f2f2f;
+    -border-split: #000000;
+    -divider-hover: #555555;
+
+    -glow: rgba(74, 222, 128, 0.35);
+    -glow-soft: rgba(0, 0, 0, 0.4);
+    -glow-accent: rgba(74, 222, 128, 0.3);
+    -glow-warm: rgba(0, 0, 0, 0.35);
+}

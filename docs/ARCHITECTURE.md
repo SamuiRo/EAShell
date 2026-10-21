@@ -1,6 +1,7 @@
 # EAShell — Architecture
 
-> Version described: **2.0.1** · Java 17 · JavaFX 17.0.2 · Maven
+> Version described: **2.2.0** (§3 and §7 updated for settings/help/themes; other sections were
+> last reviewed at 2.0.1) · Java 17 · JavaFX 17.0.2 · Maven
 >
 > Companion documents: [`IMPROVEMENTS.md`](IMPROVEMENTS.md) (defects and technical debt) ·
 > [`ROADMAP.md`](ROADMAP.md) (feature designs and what is out of scope) ·
@@ -18,7 +19,8 @@ stdout/stderr in per-script console tabs. Scripts are persisted to a JSON file u
 profile.
 
 There is no server, no database, no network layer, and no framework beyond JavaFX + Gson. The whole
-application is ~1700 lines of Java across 15 classes.
+application is ~3300 lines of Java (wc, incl. comments) across 26 classes, with an English and a
+Ukrainian UI (§7a).
 
 **Design axes that shaped the code:**
 
@@ -81,8 +83,11 @@ com.eashell
 ├── model/
 │   ├── ScriptEntry.java .............. Data record: id (UUID), name, group (nullable), workingDir,
 │   │                                   List<String> commands. equals/hashCode are ID-ONLY.
-│   └── ScriptRepository.java ......... In-memory List + Gson read/write of eashell_data.json,
-│                                       atomic save, corrupt-file recovery, legacy-path migration
+│   ├── ScriptRepository.java ......... In-memory List + Gson read/write of eashell_data.json,
+│   │                                   atomic save, corrupt-file recovery, legacy-path migration
+│   ├── AppSettings.java .............. Preferences (theme, console font, wrap, confirm-delete) +
+│   │                                   remembered window geometry; normalize() sanitizes on load
+│   └── SettingsRepository.java ....... Gson read/write of settings.json; unreadable → defaults
 ├── service/
 │   └── ProcessRunner.java ............ Runnable. Executes a ScriptEntry's commands sequentially,
 │                                       pumps process output into a TextArea through a throttled
@@ -90,25 +95,38 @@ com.eashell
 ├── ui/
 │   ├── MainWindow.java ............... Composition root + all user-action handlers + process registry
 │   ├── components/
-│   │   ├── TopBar.java ............... Title, "Running: N" poller, [+ NEW SCRIPT], [⏹ STOP ALL]
+│   │   ├── TopBar.java ............... Title, "Running: N" poller, [+ NEW SCRIPT], [⏹ STOP ALL],
+│   │   │                              [⚙ SETTINGS], [? HELP]
 │   │   ├── ScriptListPanel.java ...... Left 40%: one TitledPane per group → ScriptCards, id→card index
 │   │   ├── ScriptCard.java ........... One script: title+status dot, path, commands, RUN/EDIT/DELETE
 │   │   └── OutputPanel.java .......... Right 60%: TabPane, one console tab per run + stdin field
 │   └── dialogs/
 │       ├── ScriptDialog.java ......... Static add/edit form (name, path + Browse, group combo,
 │       │                              commands textarea); validates and disables OK until valid
-│       └── DeleteConfirmDialog.java .. Static confirm alert + "already running" warning
+│       ├── DeleteConfirmDialog.java .. Static confirm alert + "already running" warning
+│       ├── SettingsDialog.java ....... Edits AppSettings; pushes live previews through a callback
+│       ├── HelpDialog.java ........... Tabs: Getting started / Shortcuts / Tips & limits / About
+│       └── DialogButtons.java ........ Translated OK/Cancel/Close + messageBox() for plain alerts
 └── util/
     ├── Constants.java ................ File paths, buffer/timeout numbers, window size, UI strings, emoji
     ├── StyleManager.java ............. Style-class-name constants (by role, not hue) + button/label
-    │                                  factories — colors and CSS rules live in app.css, not here
+    │                                  factories + the shared app/theme stylesheet list every
+    │                                  scene and dialog binds to — colors live in CSS, not here
+    ├── Theme.java .................... Built-in themes → palette stylesheet under styles/themes/
+    ├── AppInfo.java .................. Version, read from Maven-filtered /eashell.properties
+    ├── HelpContent.java .............. Which sections/shortcuts HelpDialog shows (text: help.* keys)
+    ├── I18n.java ..................... t(key[, args]) over i18n/messages*.properties (UTF-8)
+    ├── Language.java ................. Supported UI languages (code + native name)
     ├── SingleInstanceLock.java ....... FileChannel.tryLock() on a lock file under the data dir
     ├── UI.md .......................... (UA) Visual map of the widget tree — design reference
     └── style_guide/ ................... (UA) Palette / styling notes — pre-CSS-migration, historical
 ```
 
-`src/main/resources/` holds `app.ico` (Launch4j), `app.png` (window icon), `demo.png` (README), and
-`styles/app.css` (the application stylesheet — see §7).
+`src/main/resources/` holds `app.ico` (Launch4j), `app.png` (window icon), `demo.png` (README),
+`styles/app.css` (the application stylesheet and default palette — see §7), `styles/themes/*.css`
+(palette-only overrides, one per non-default theme), `i18n/messages*.properties` (UI text, one file
+per language — §7a) and `eashell.properties` (the only
+Maven-filtered resource: `version=${project.version}`).
 
 ---
 
@@ -319,18 +337,32 @@ Window default 1400×800. Full widget-tree drawings live in
 predates the CSS migration below — the widget tree is still accurate, the styling mechanics it
 describes are not).
 
-Styling is a real stylesheet: **`src/main/resources/styles/app.css`**, loaded once via
-`scene.getStylesheets().add(getClass().getResource("/styles/app.css").toExternalForm())` in
-`MainWindow.show()`. Colors are custom properties on `.root` (e.g. `-accent-danger`), referenced by
-every rule that needs them — a color exists in exactly one place. Components apply a look with
+Styling is a real stylesheet: **`src/main/resources/styles/app.css`**. Colors are custom properties
+on `.root` (e.g. `-accent-danger`), referenced by every rule that needs them — a color exists in
+exactly one place, and since v2.2.0 no rule contains a color literal at all (shadows and glows are
+properties too, with their alpha baked in).
+
+**Themes (v2.2.0).** The `.root` block in `app.css` *is* the default Amethyst palette.
+Each other `Theme` enum value points at `styles/themes/<name>.css`, which contains only a `.root`
+block redefining those properties. `StyleManager` owns one `ObservableList<String>` —
+`[app.css]` or `[app.css, theme.css]` — and every scene / `DialogPane` binds its own stylesheet list
+to it with `StyleManager.attachStylesheets(...)` (`Bindings.bindContent`). `StyleManager.setTheme()`
+swaps that list, so the main window *and any dialog open at that moment* restyle at once — which is
+how the Settings dialog previews a theme live. Adding a theme = one CSS file + one enum constant;
+adding a rule = take every color from a property, or it won't follow the theme.
+
+Console font size can't be a CSS variable (JavaFX looked-up values are colors only), so
+`MainWindow` puts a `console-font-<n>` class on the scene root and `app.css` has one
+`.console-font-<n> .output-area` rule per size in `Constants.CONSOLE_FONT_SIZES` — a test checks
+the two stay in sync. Components apply a look with
 `node.getStyleClass().add("some-class")`; hover and focus states are real `:hover`/`:focused` CSS
 rules, which only override the specific properties they declare (unlike the old JS-based
 `setOnMouseEntered`/`Exited` approach, which replaced the entire inline style string and could
 silently wipe any other style set on the node).
 
 **Dialogs own their own `Scene`** and do not inherit the main window's stylesheet automatically —
-`ScriptDialog` attaches `app.css` to its `DialogPane` directly
-(`dialogPane.getStylesheets().add(...)`), and separately styles its `header-panel` and the built-in
+`ScriptDialog`, `SettingsDialog` and `HelpDialog` call `StyleManager.attachStylesheets(dialogPane)`,
+and separately style their `header-panel` and the built-in
 OK/Cancel buttons (scoped to `.app-dialog` specifically, so plain `Alert` dialogs like
 `DeleteConfirmDialog` keep their untouched default look).
 
@@ -342,6 +374,29 @@ and the status-indicator helpers (`setRunningStatus`/`setStoppedStatus`).
 Design intent and the *original* palette rationale are documented in
 [`../src/main/java/com/eashell/util/style_guide/`](../src/main/java/com/eashell/util/style_guide/) —
 useful for the "why this color" story, not for how styling is wired today.
+
+### 7a. Interface language (v2.2.0)
+
+Every user-visible string is a key in `src/main/resources/i18n/messages.properties` (English, the
+base bundle) with a translation per language in `messages_<code>.properties` (`_uk` today).
+`I18n.t("key")` returns the text; `I18n.t("key", args...)` runs it through `MessageFormat`.
+Brand text (`EA Shell`, `⚡ Shell`) and status emoji stay in `Constants`.
+
+- **Loaded with `ResourceBundle.Control.getNoFallbackControl`.** English *is* the base bundle (there
+  is no `messages_en`), so the default control would fall back to the JVM locale's bundle first —
+  English would silently come out Ukrainian on a Ukrainian Windows. A key missing from a
+  translation still falls back to English through the parent chain.
+- **Chosen once per session.** `App.start` reads `language` from `settings.json`, calls
+  `I18n.setLanguage` and `Locale.setDefault` (so JavaFX's own text such as context menus follows),
+  all before the single-instance check so even that warning is translated. Settings only stores the
+  new choice and asks for a restart: rebuilding every widget live, consoles of running scripts
+  included, isn't worth it for a once-ever setting.
+- **Dialog buttons** come from `DialogButtons`, not `ButtonType.OK/CANCEL/CLOSE` — the built-in
+  ones are translated by JavaFX's own bundles, which have no Ukrainian.
+- **`I18nTest`** fails the build if any language file is missing a base key, has an extra one, or
+  has different `{n}` placeholders, and if an unescaped `'` would make `MessageFormat` eat text.
+- **Adding a language:** copy `messages.properties` to `messages_<code>.properties`, translate the
+  values, add one constant to `Language`. No other code changes.
 
 ---
 
