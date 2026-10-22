@@ -37,12 +37,14 @@ public final class HelpContent {
                 new Row("Ctrl+N", I18n.t("help.shortcut.newScript")),
                 new Row("Ctrl+,", I18n.t("help.shortcut.settings")),
                 new Row("F1", I18n.t("help.shortcut.help")),
+                new Row("Ctrl+L", I18n.t("help.shortcut.linkProject")),
                 new Row(I18n.t("help.key.enter"), I18n.t("help.shortcut.enter"))
         );
     }
 
     public static List<Section> tips() {
         return List.of(
+                section("help.tips.projects"),
                 section("help.tips.shell"),
                 section("help.tips.interactive"),
                 section("help.tips.colors"),

@@ -30,6 +30,7 @@ EAShell is a lightweight desktop application designed to simplify working with c
 - **🎨 Modern UI with themes** - Five built-in themes (Amethyst - the default, Midnight, Graphite, Emerald, and the light Daylight), switchable live from Settings
 - **🌐 English and Ukrainian interface** - Pick the language in Settings; adding another is one translation file
 - **⚙️ Settings** - Language, theme, console font size, line wrapping, delete confirmation, and remembered window size/position/divider
+- **🔗 Linked projects for AI agents** - Link a project folder and its `eashell.json` shows up as a live-reloading group: an AI agent (or you) writes the project's run/test/seed commands there and they appear instantly - see [docs/AI_AGENTS.md](docs/AI_AGENTS.md)
 - **❔ Built-in help** - Getting started, keyboard shortcuts, known limits, and an About tab showing the version and data folder (F1)
 - **⚡ Multi-threaded** - Run multiple scripts simultaneously (up to 8 at once) without blocking
 - **📦 Standalone Windows build** - `scripts/package.ps1` produces a self-contained `.exe` that needs no Java installed
@@ -138,6 +139,14 @@ mvn clean javafx:run
 1. Find your script in the left panel
 2. Click the **[▶ RUN]** button
 3. Monitor output in the console tab that opens on the right
+
+### Linking a project (eashell.json)
+
+Click **[🔗 LINK PROJECT]** (Ctrl+L) and pick a project folder. Its `eashell.json` becomes a group
+of its own that updates the moment the file changes - ideal when an AI agent is building the
+project and keeps the commands (backend, frontend, seed, tests) up to date for you. Linked scripts
+are read-only in EAShell and never start by themselves. Format, JSON schema and a ready-to-paste
+note for your project's `CLAUDE.md`/`AGENTS.md`: **[docs/AI_AGENTS.md](docs/AI_AGENTS.md)**.
 
 ### Managing Scripts
 

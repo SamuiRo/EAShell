@@ -19,7 +19,7 @@ system Java.
 | Document | Contents |
 | --- | --- |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How it works today: packages, threading model, persistence, styling, extension points |
-| [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) | Defects and technical debt, P0–P3, with exact call sites. Items 1–22 are the original review; items 23–32 came out of the v2.0.0 verification pass (regressions in that release). Both sets are now mostly fixed — see its status table for exactly what's still open |
+| [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) | Defects and technical debt, P0–P3, with exact call sites. Items 1–22 are the original review; items 23–32 came out of the v2.0.0 verification pass (regressions in that release); items 33–34 (CRLF output erased, quotes stripped from Windows commands) were found and fixed in v2.3.0. All sets are now mostly fixed — see its status table for exactly what's still open |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Feature designs (groups, stdin, packaging, output quality) — most are now implemented; §8 tracks what's done vs. still open, plus what's deliberately out of scope |
 | [`docs/PACKAGING.md`](docs/PACKAGING.md) | jpackage runbook — shipping without requiring Java on the target machine; app-image done, MSI not yet (needs WiX) |
 
@@ -53,6 +53,7 @@ App (Application)
  └── MainWindow ..................... composition root; owns ALL coordination
       ├── ScriptRepository ......... in-memory List + Gson ⇄ %USERPROFILE%\.eashell\eashell_data.json
       ├── SettingsRepository ....... AppSettings ⇄ settings.json (same dir); applied by applyVisualSettings
+      ├── linkedProjects ........... eashell.json per linked project → ProjectFile.load; ProjectFileWatcher reloads
       ├── runningProcesses ......... ConcurrentHashMap<scriptId, ProcessRunner>
       ├── executorService .......... bounded pool (8), daemon threads
       ├── TopBar ................... title, "Running: N" (bound to runningCount), NEW / STOP ALL / ⚙ / ?
@@ -148,6 +149,12 @@ Still-open traps:
   this though: OS file locks are released on process exit regardless of how it exits.
 - **Every `runningProcesses` put/remove/clear must be followed by `syncRunningCount()`** (FX thread)
   — "Running: N" is a binding to `MainWindow.runningCount`, not a poll (item 19, fixed v2.2.0).
+- **Linked scripts (from a project's `eashell.json`) are read-only and never persisted.** They come
+  only from `ProjectFile.load`, carry `linkedSource` (transient — Gson must never write them to
+  `eashell_data.json`), and their ids are derived from (file path, name), not random — keep it that
+  way or every live reload orphans running linked scripts. Never link or run anything
+  automatically: linking is the user's explicit action. Format and agent note: `docs/AI_AGENTS.md`;
+  keep `docs/eashell.schema.json` in sync with `ProjectFile` when the format changes.
 - **Editing a script must carry its id forward** — see rule 2 above. `ScriptDialog.extractScriptEntry`
   is the one place this is currently handled correctly; don't add another `new ScriptEntry(...)` call
   for an edit path without doing the same.

@@ -197,6 +197,9 @@ public class ScriptDialog {
                 ? new ScriptEntry(existingEntry.getId(), name, path, commands)
                 : new ScriptEntry(name, path, commands);
         entry.setGroup(group);
+        if (existingEntry != null) {
+            entry.setEnv(existingEntry.getEnv()); // not editable here - just don't drop it
+        }
         return entry;
     }
 

@@ -31,6 +31,9 @@ public class Constants {
     public static final int PROCESS_STOP_TIMEOUT_SECONDS = 2;
     public static final int EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS = 5;
     public static final Charset CONSOLE_CHARSET = StandardCharsets.UTF_8;
+    // Windows: the environment variable that carries the command text to PowerShell (see
+    // ProcessRunner.run - avoids Java's broken quoting of the Windows command line).
+    public static final String COMMAND_ENV_VAR = "EASHELL_COMMAND";
     // Bounded so running a large group can't spawn unlimited threads/processes/tabs at once.
     public static final int MAX_CONCURRENT_SCRIPTS = 8;
 
@@ -51,6 +54,14 @@ public class Constants {
     public static final List<Integer> CONSOLE_FONT_SIZES = List.of(10, 11, 12, 13, 14, 16, 18, 20);
     public static final int DEFAULT_CONSOLE_FONT_SIZE = 12;
     public static final String CONSOLE_FONT_CLASS_PREFIX = "console-font-";
+
+    // Linked projects (eashell.json)
+    // Quiet period after the last change event before a linked file is re-read - one save
+    // fires several events, and an agent may write the file in more than one step.
+    public static final int PROJECT_RELOAD_DEBOUNCE_MS = 300;
+    // Written into a newly created eashell.json so editors and AI agents can validate it.
+    public static final String PROJECT_SCHEMA_URL =
+            "https://raw.githubusercontent.com/SamuiRo/EAShell/master/docs/eashell.schema.json";
 
     // UI texts - only the brand. Everything a user reads lives in the translation bundles
     // (src/main/resources/i18n/messages*.properties), looked up through I18n.t(key).

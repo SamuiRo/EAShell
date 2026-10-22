@@ -1,6 +1,7 @@
 package com.eashell.model;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -10,6 +11,12 @@ public class ScriptEntry {
     private String group; // null -> rendered as "Ungrouped"; a pure view concern, not identity
     private String workingDir;
     private List<String> commands;
+    private Map<String, String> env; // extra environment variables; null = none
+
+    // The eashell.json this script was read from, or null for a script the user created in
+    // the app. transient: linked scripts are never written to eashell_data.json - the project
+    // file is their only source - and Gson skips transient fields.
+    private transient String linkedSource;
 
     public ScriptEntry(String name, String workingDir, List<String> commands) {
         this(UUID.randomUUID().toString(), name, workingDir, commands);
@@ -60,6 +67,27 @@ public class ScriptEntry {
 
     public void setCommands(List<String> commands) {
         this.commands = commands;
+    }
+
+    public Map<String, String> getEnv() {
+        return env;
+    }
+
+    public void setEnv(Map<String, String> env) {
+        this.env = env;
+    }
+
+    public String getLinkedSource() {
+        return linkedSource;
+    }
+
+    public void setLinkedSource(String linkedSource) {
+        this.linkedSource = linkedSource;
+    }
+
+    /** True for scripts read from a linked project's eashell.json - read-only in the app. */
+    public boolean isLinked() {
+        return linkedSource != null;
     }
 
     @Override

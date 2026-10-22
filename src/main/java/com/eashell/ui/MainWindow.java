@@ -1,10 +1,13 @@
 package com.eashell.ui;
 
 import com.eashell.model.AppSettings;
+import com.eashell.model.ProjectFile;
+import com.eashell.model.ProjectFile.LinkedProject;
 import com.eashell.model.ScriptEntry;
 import com.eashell.model.ScriptRepository;
 import com.eashell.model.SettingsRepository;
 import com.eashell.service.ProcessRunner;
+import com.eashell.service.ProjectFileWatcher;
 import com.eashell.ui.components.OutputPanel;
 import com.eashell.ui.components.ScriptListPanel;
 import com.eashell.ui.components.TopBar;
@@ -18,10 +21,15 @@ import com.eashell.util.Constants;
 import com.eashell.util.I18n;
 import com.eashell.util.Language;
 import com.eashell.util.StyleManager;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyIntegerWrapper;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TextArea;
@@ -29,9 +37,18 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.BorderPane;
+import javafx.stage.DirectoryChooser;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -86,6 +103,12 @@ public class MainWindow {
     private final SettingsRepository settingsRepository;
     private final AppSettings settings;
 
+    // Linked projects (eashell.json files), keyed by the file's absolute path, in the order of
+    // settings.getLinkedProjects(). Reloaded whenever the watcher reports a change.
+    private final Map<Path, LinkedProject> linkedProjects = new LinkedHashMap<>();
+    private final Map<Path, PauseTransition> pendingReloads = new HashMap<>();
+    private ProjectFileWatcher projectWatcher; // null if the OS refused a WatchService - no live reload then
+
     // UI components
     private BorderPane root;                 // Scene root - carries the console-font-<n> class
     private SplitPane splitPane;             // Left/right divider, remembered across runs
@@ -109,6 +132,12 @@ public class MainWindow {
             t.setDaemon(true); // Daemon threads terminate when the application closes
             return t;
         });
+
+        try {
+            this.projectWatcher = new ProjectFileWatcher(this::onProjectFileChanged);
+        } catch (IOException e) {
+            System.err.println("Live reload of linked projects unavailable: " + e.getMessage());
+        }
     }
 
     /**
@@ -154,7 +183,9 @@ public class MainWindow {
                 this::handleRunScript,      // Callback when "▶ RUN" is clicked
                 this::handleEditScript,     // Callback when "✎ EDIT" is clicked
                 this::handleDeleteScript,   // Callback when "✖ DELETE" is clicked
-                this::handleRunGroup        // Callback when a group's "▶ RUN GROUP" is clicked
+                this::handleRunGroup,       // Callback when a group's "▶ RUN GROUP" is clicked
+                this::handleLinkProject,    // Callback for "🔗 LINK PROJECT"
+                this::handleUnlinkProject   // Callback for a linked group's "UNLINK"
         );
 
         // === RIGHT PANEL - CONSOLE OUTPUT ===
@@ -185,6 +216,13 @@ public class MainWindow {
             saveWindowState();
             cleanup();
         });
+
+        // Load linked projects' eashell.json files and start watching them
+        for (String linked : settings.getLinkedProjects()) {
+            Path file = Path.of(linked).toAbsolutePath().normalize();
+            linkedProjects.put(file, ProjectFile.load(file));
+            watchProject(file);
+        }
 
         // Load scripts from JSON file
         refreshScriptList();
@@ -359,6 +397,142 @@ public class MainWindow {
     }
 
     /**
+     * LINK A PROJECT
+     *
+     * Called from "🔗 LINK PROJECT" or Ctrl+L. The user picks a project folder; its
+     * eashell.json becomes a read-only group that live-reloads. If the folder has no
+     * eashell.json yet, offers to create an empty one (with the $schema reference, so an AI
+     * agent or an editor knows the format) - the usual first step before asking an agent to
+     * fill it in.
+     */
+    private void handleLinkProject() {
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle(I18n.t("project.link.chooserTitle"));
+        File dir = chooser.showDialog(primaryStage);
+        if (dir == null) {
+            return;
+        }
+        Path file = dir.toPath().resolve(ProjectFile.FILE_NAME).toAbsolutePath().normalize();
+
+        if (linkedProjects.containsKey(file)) {
+            DialogButtons.messageBox(Alert.AlertType.INFORMATION,
+                    I18n.t("project.alreadyLinked", file.toString())).showAndWait();
+            return;
+        }
+
+        if (!Files.exists(file)) {
+            ButtonType create = DialogButtons.ok();
+            Alert ask = new Alert(Alert.AlertType.CONFIRMATION,
+                    I18n.t("project.create.content", file.toString()), create, DialogButtons.cancel());
+            ask.setTitle(Constants.APP_TITLE);
+            ask.setHeaderText(I18n.t("project.create.header"));
+            ask.initOwner(primaryStage);
+            if (ask.showAndWait().orElse(null) != create) {
+                return;
+            }
+            try {
+                Files.writeString(file, starterProjectFile(dir.getName()), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                DialogButtons.messageBox(Alert.AlertType.ERROR,
+                        I18n.t("project.error.create", e.getMessage())).showAndWait();
+                return;
+            }
+        }
+
+        settings.getLinkedProjects().add(file.toString());
+        settingsRepository.save(settings);
+        linkedProjects.put(file, ProjectFile.load(file));
+        watchProject(file);
+        refreshScriptList();
+    }
+
+    /**
+     * UNLINK A PROJECT
+     *
+     * Removes the group from the list and stops watching the file - the file itself is left
+     * untouched. Scripts of that project that are still running keep running in their tabs.
+     */
+    private void handleUnlinkProject(Path file) {
+        settings.getLinkedProjects().remove(file.toString());
+        settingsRepository.save(settings);
+        linkedProjects.remove(file);
+        PauseTransition pending = pendingReloads.remove(file);
+        if (pending != null) {
+            pending.stop();
+        }
+        if (projectWatcher != null) {
+            projectWatcher.unwatch(file);
+        }
+        refreshScriptList();
+    }
+
+    private void watchProject(Path file) {
+        if (projectWatcher == null) {
+            return;
+        }
+        try {
+            projectWatcher.watch(file);
+        } catch (IOException e) {
+            // Folder missing (e.g. a removable drive) - the group shows the "file not found"
+            // problem from ProjectFile.load; there's simply no live reload for it this session.
+            System.err.println("Cannot watch " + file + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * LIVE RELOAD
+     *
+     * Called on the watcher's thread, usually several times for one save. Hops to the FX
+     * thread and waits until the file has been quiet for PROJECT_RELOAD_DEBOUNCE_MS, so an
+     * agent writing the file in pieces causes one reload, of the finished file.
+     */
+    private void onProjectFileChanged(Path file) {
+        Platform.runLater(() -> {
+            if (!linkedProjects.containsKey(file)) {
+                return; // unlinked meanwhile
+            }
+            PauseTransition pending = pendingReloads.computeIfAbsent(file, f -> {
+                PauseTransition p = new PauseTransition(
+                        javafx.util.Duration.millis(Constants.PROJECT_RELOAD_DEBOUNCE_MS));
+                p.setOnFinished(e -> {
+                    pendingReloads.remove(f);
+                    reloadProject(f);
+                });
+                return p;
+            });
+            pending.playFromStart();
+        });
+    }
+
+    /**
+     * Re-reads one linked file. If it can't be read or parsed right now (an agent mid-write,
+     * a syntax error), the last good scripts stay on screen with the error shown above them
+     * instead of the whole group emptying out.
+     */
+    private void reloadProject(Path file) {
+        if (!linkedProjects.containsKey(file)) {
+            return;
+        }
+        LinkedProject fresh = ProjectFile.load(file);
+        LinkedProject previous = linkedProjects.get(file);
+        if (fresh.fatal() && previous != null && !previous.scripts().isEmpty() && Files.exists(file)) {
+            List<String> problems = new ArrayList<>(fresh.problems());
+            problems.add(I18n.t("project.keptPrevious"));
+            fresh = new LinkedProject(file, previous.group(), previous.scripts(), List.copyOf(problems), true);
+        }
+        linkedProjects.put(file, fresh);
+        refreshScriptList();
+    }
+
+    private static String starterProjectFile(String folderName) {
+        JsonObject root = new JsonObject();
+        root.addProperty("$schema", Constants.PROJECT_SCHEMA_URL);
+        root.addProperty("group", folderName);
+        root.add("scripts", new JsonArray());
+        return new GsonBuilder().setPrettyPrinting().create().toJson(root) + System.lineSeparator();
+    }
+
+    /**
      * OPEN HELP
      *
      * Called from the "? HELP" button or F1.
@@ -383,7 +557,7 @@ public class MainWindow {
     /**
      * KEYBOARD SHORTCUTS
      *
-     * Ctrl+N new script, Ctrl+, settings, F1 help. Keep HelpContent.SHORTCUTS in sync.
+     * Ctrl+N new script, Ctrl+, settings, F1 help, Ctrl+L link project. Keep HelpContent.shortcuts() in sync.
      */
     private void registerShortcuts(Scene scene) {
         scene.getAccelerators().put(
@@ -392,6 +566,8 @@ public class MainWindow {
                 new KeyCodeCombination(KeyCode.COMMA, KeyCombination.SHORTCUT_DOWN), this::handleOpenSettings);
         scene.getAccelerators().put(
                 new KeyCodeCombination(KeyCode.F1), this::handleOpenHelp);
+        scene.getAccelerators().put(
+                new KeyCodeCombination(KeyCode.L, KeyCombination.SHORTCUT_DOWN), this::handleLinkProject);
     }
 
     /**
@@ -478,7 +654,7 @@ public class MainWindow {
      * Called after adding/editing/deleting a script.
      */
     private void refreshScriptList() {
-        scriptListPanel.refresh(repository.getAll());
+        scriptListPanel.refresh(repository.getAll(), new ArrayList<>(linkedProjects.values()));
 
         // refresh() rebuilds every card from scratch, so freshly built cards start
         // stopped even for scripts that are still running (or queued) - reapply the
@@ -502,6 +678,10 @@ public class MainWindow {
     private void cleanup() {
         // Stop all active scripts
         handleStopAll();
+
+        if (projectWatcher != null) {
+            projectWatcher.close();
+        }
 
         // Shut down thread pool
         executorService.shutdownNow();

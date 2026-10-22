@@ -29,6 +29,9 @@ import java.util.function.Consumer;
  * │ [▶ RUN] [✎ EDIT] [✖ DELETE] (buttons) │
  * └────────────────────────────────────────┘
  *
+ * A linked script (from a project's eashell.json) gets only [▶ RUN] - the file is its
+ * source, so editing or deleting it here would be overwritten by the next reload.
+ *
  * Statuses:
  * ⚫ - stopped (gray)
  * 🟢 - running (green/purple with glow)
@@ -156,7 +159,11 @@ public class ScriptCard extends VBox {
         Button deleteBtn = StyleManager.createSmallButton(I18n.t("card.delete"), StyleManager.BTN_DANGER);
         deleteBtn.setOnAction(e -> onDelete.accept(entry)); // Opens confirmation dialog
 
-        buttonBox.getChildren().addAll(runBtn, editBtn, deleteBtn);
+        if (entry.isLinked()) {
+            buttonBox.getChildren().add(runBtn);
+        } else {
+            buttonBox.getChildren().addAll(runBtn, editBtn, deleteBtn);
+        }
         return buttonBox;
     }
 

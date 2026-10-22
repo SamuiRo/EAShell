@@ -50,6 +50,8 @@ themselves. All ten were fixed in v2.0.1; see the status table for exact version
 | 30 | `package.ps1` assumes `mvn` is on PATH | ✅ Fixed — v2.0.1 (clear error instead of a confusing failure; still no `mvnw`) |
 | 31 | Stale comment: `runningProcesses` keyed by name | ✅ Fixed — v2.0.1 |
 | 32 | A script with zero commands passes validation | ✅ Fixed — v2.0.1 |
+| 33 | CRLF output lines erased - console shows only blank lines | ✅ Fixed — v2.3.0 |
+| 34 | Double quotes inside commands stripped on Windows | ✅ Fixed — v2.3.0 |
 
 ---
 
@@ -523,6 +525,41 @@ reports `>>> All commands completed.` with a ✓ having done nothing.
 
 **Fix:** include `!commands.isEmpty()` in the validation predicate. It needs a listener on
 `commandsArea.textProperty()` too, which is currently not wired.
+
+## Found while building v2.3.0 (linked projects)
+
+Both were found by running real commands through a linked project end to end, and both predate
+v2.3.0.
+
+### 33. CRLF output lines are erased - the console shows only blank lines · P0
+
+> ✅ **Fixed in v2.3.0.** Verified in the running app: multi-line PowerShell output, `ping`, error
+> text, and a `\r`-redrawn progress loop (collapses to its final state) all display correctly.
+
+`ProcessRunner.bufferOutput` treated **every** `\r` as "rewind to the start of the line" and
+truncated the line on the spot. On Windows nearly every program ends lines with `\r\n`, so each
+line's text was erased by its own `\r` just before the `\n` arrived - the console showed the
+`>>> Executing` / `>>> Exit code` lines (written with bare `\n` by EAShell itself) with blank lines
+in between. Item 23's fix covered the flag bookkeeping, not this.
+
+**Fix:** a `\r` only rewinds if the next character is not `\n` (runs of `\r` count as one). The next
+character can arrive in the next chunk, so the decision is deferred via `pendingCarriageReturn`;
+a `\r` that ends the stream is dropped. Not unit-tested - `ProcessRunner` still needs a JavaFX
+toolkit (item 14).
+
+### 34. Double quotes inside commands are stripped on Windows · P1
+
+> ✅ **Fixed in v2.3.0.** Verified: `echo "quotes ok" 'single ok'` prints both, `Read-Host` still
+> reads stdin, errors stay plain text, exit codes still propagate.
+
+The command was passed as an argument to `powershell.exe -Command`. Java builds the Windows command
+line by wrapping arguments with spaces in quotes **without escaping embedded ones**, so
+`git commit -m "msg"` or `echo "hi"` reached PowerShell with its quotes gone - or as a parse error.
+
+**Fix:** the command text goes to PowerShell in an environment variable (`EASHELL_COMMAND`), and
+the `-Command` argument is a fixed, quote-free `. ([ScriptBlock]::Create($env:EASHELL_COMMAND))`.
+`-EncodedCommand` was tried first and rejected: with redirected streams PowerShell switches errors
+and progress to CLIXML. `sh -c` (non-Windows) was never affected.
 
 ### Suggested order for these
 

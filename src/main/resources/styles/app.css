@@ -550,3 +550,12 @@
     -fx-border-color: -border-default;
     -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
 }
+
+/* === Linked projects (eashell.json) === */
+
+/* A problem found in a linked file, or the "no scripts yet" hint, above its cards. */
+.project-problem {
+    -fx-text-fill: -text-accent;
+    -fx-font-size: 12px;
+    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+}

@@ -295,11 +295,12 @@ Ordered by value per line of code.
 | **Single-instance lock** | ✅ Done — v1.2.10 | Two copies overwrite each other's `eashell_data.json` — last write wins, silently. `FileChannel.tryLock()` on a lock file under the data dir; a second launch shows a warning and exits before touching the data file. |
 | **Search / filter** | Not done | `TextField` above the list, filter before `refresh()`. Becomes more valuable now that groups exist. |
 | **Settings dialog + themes + help** | ✅ Done — v2.2.0 | `settings.json` (`AppSettings`/`SettingsRepository`), ⚙ dialog with live preview, five palette-only themes (Amethyst stays the default), ? Help dialog with an About tab. See `ARCHITECTURE.md` §7 for how themes are layered. |
+| **Linked projects (`eashell.json`) for AI agents** | ✅ Done — v2.3.0 | Explicitly linked project folders; their `eashell.json` is a live-reloading, read-only group. Chosen over an MCP server: works with every agent with zero setup. See `AI_AGENTS.md`, `ARCHITECTURE.md` §7b. |
 | **Interface languages** | ✅ Done — v2.2.0 | English (base) + Ukrainian via `ResourceBundle`; language picked in Settings, applied on restart. New language = one `.properties` file + one `Language` constant. See `ARCHITECTURE.md` §7a. |
 | **Persist window geometry** | ✅ Mostly done — v2.2.0 | Window size, position, maximized flag and `SplitPane` divider are saved to `settings.json` on close (toggle in Settings). **Not done:** expanded/collapsed groups — `ARCHITECTURE.md` §9's group-collapse-state gap is still open. |
 | **Keyboard shortcuts** | Partially done — v2.2.0 | Ctrl+N new, Ctrl+, settings, F1 help are in. Not done: Ctrl+F search (needs search first), Ctrl+W close tab, Ctrl+R run selected (there is no "selected" card yet). |
 | **Per-script shell** | Not done | A `shell` field (`powershell` / `cmd` / `sh`) on `ScriptEntry`. Would help the stdin trap about PowerShell swallowing input (§2, trap 5) and is cheap to add — one branch in `ProcessRunner.run()`. |
-| **Per-script environment variables** | Not done | `Map<String,String>` on `ScriptEntry` applied via `pb.environment()`. Already on the README roadmap. |
+| **Per-script environment variables** | Partially done — v2.3.0 | `ScriptEntry.env` exists and `ProcessRunner` applies it; set via `eashell.json`'s `env`. Not yet editable for the user's own scripts in `ScriptDialog`. |
 | **Exit-code colouring** | Not done | Non-zero exit codes are currently plain text like everything else. A coloured tab title is enough; no output styling needed. |
 | **Export / import** | Not done | The file-location blocker ([`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 5) is fixed, so this is now trivial whenever it's wanted. |
 

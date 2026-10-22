@@ -1,5 +1,6 @@
 package com.eashell.ui.components;
 
+import com.eashell.model.ProjectFile.LinkedProject;
 import com.eashell.model.ScriptEntry;
 import com.eashell.util.Constants;
 import com.eashell.util.I18n;
@@ -12,13 +13,18 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
 import javafx.scene.control.TitledPane;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
+import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -30,16 +36,15 @@ import java.util.stream.Collectors;
  * Each script is represented by a separate ScriptCard.
  *
  * Structure:
- * ┌──────────────────────────────┐
- * │ 📋 SCRIPTS      (header)     │
- * ├──────────────────────────────┤
- * │ ┌──────────────────────────┐ │
- * │ │ [ScriptCard 1]           │ │ <- Script card
- * │ │ [ScriptCard 2]           │ │
- * │ │ [ScriptCard 3]           │ │ <- Scrollable list
- * │ │ ...                      │ │
- * │ └──────────────────────────┘ │
- * └──────────────────────────────┘
+ * ┌──────────────────────────────────────┐
+ * │ 📋 SCRIPTS            [🔗 LINK PROJECT] │
+ * ├──────────────────────────────────────┤
+ * │ ▾ 🔗 Shop App [▶ RUN GROUP] [UNLINK] │ <- linked project (eashell.json),
+ * │   ⚠ problems in the file, if any    │    read-only cards (RUN only)
+ * │   [ScriptCard] [ScriptCard]          │
+ * │ ▾ Web [▶ RUN GROUP]                  │ <- the user's own groups
+ * │   [ScriptCard] ...                   │    (scrollable)
+ * └──────────────────────────────────────┘
  */
 public class ScriptListPanel extends VBox {
     // Container that holds all script cards
@@ -54,16 +59,26 @@ public class ScriptListPanel extends VBox {
     private final Consumer<ScriptEntry> onEdit;        // Edit script
     private final Consumer<ScriptEntry> onDelete;      // Delete script
     private final Consumer<List<ScriptEntry>> onRunGroup; // Run every (not-already-running) script in a group
+    private final Runnable onLinkProject;              // "🔗 LINK PROJECT"
+    private final Consumer<Path> onUnlinkProject;      // A linked group's "UNLINK"
+
+    // Groups the user collapsed, so a rebuild (which a live reload of eashell.json triggers
+    // whenever an agent edits it) doesn't pop them back open. Session-only, not persisted.
+    private final Set<String> collapsedGroups = new HashSet<>();
 
     public ScriptListPanel(Consumer<ScriptEntry> onRun,
                            Consumer<ScriptEntry> onEdit,
                            Consumer<ScriptEntry> onDelete,
-                           Consumer<List<ScriptEntry>> onRunGroup) {
+                           Consumer<List<ScriptEntry>> onRunGroup,
+                           Runnable onLinkProject,
+                           Consumer<Path> onUnlinkProject) {
         this.scriptCards = new HashMap<>();
         this.onRun = onRun;
         this.onEdit = onEdit;
         this.onDelete = onDelete;
         this.onRunGroup = onRunGroup;
+        this.onLinkProject = onLinkProject;
+        this.onUnlinkProject = onUnlinkProject;
 
         // Spacing between panel elements
         setSpacing(10);
@@ -75,6 +90,14 @@ public class ScriptListPanel extends VBox {
         // === HEADER "📋 SCRIPTS" ===
         Label header = new Label(I18n.t("scripts.header")); // "📋 SCRIPTS"
         header.getStyleClass().add("panel-header"); // Purple glowing text
+
+        Button linkBtn = StyleManager.createSmallButton(I18n.t("project.link"), StyleManager.BTN_NEUTRAL);
+        linkBtn.setTooltip(new Tooltip(I18n.t("project.link.tooltip")));
+        linkBtn.setOnAction(e -> onLinkProject.run());
+        Region headerSpacer = new Region();
+        HBox.setHgrow(headerSpacer, Priority.ALWAYS);
+        HBox headerRow = new HBox(10, header, headerSpacer, linkBtn);
+        headerRow.setAlignment(Pos.CENTER_LEFT);
 
         // === SCROLLABLE AREA ===
         // Allows scrolling the list if there are many scripts. Transparent background comes
@@ -101,7 +124,7 @@ public class ScriptListPanel extends VBox {
         VBox.setVgrow(scrollPane, Priority.ALWAYS);
 
         // Add all elements: header, separator, scrollable area
-        getChildren().addAll(header, new Separator(), scrollPane);
+        getChildren().addAll(headerRow, new Separator(), scrollPane);
     }
 
     /**
@@ -113,18 +136,27 @@ public class ScriptListPanel extends VBox {
      * - Script is deleted (✖ DELETE)
      * - On application startup (loading from JSON file)
      *
-     * Clears old cards and creates new ones for each script, grouped into a collapsible
-     * section per distinct ScriptEntry.getGroup() (null -> "Ungrouped"). Grouping is a
-     * view-only concern - it doesn't touch the repository or how scripts run.
+     * - A linked project's eashell.json changed on disk (live reload)
+     *
+     * Clears old cards and creates new ones: first one section per linked project, then one
+     * collapsible section per distinct ScriptEntry.getGroup() of the user's own scripts
+     * (null -> "Ungrouped"). Grouping is a view-only concern - it doesn't touch the
+     * repository or how scripts run.
      */
-    public void refresh(List<ScriptEntry> entries) {
+    public void refresh(List<ScriptEntry> entries, List<LinkedProject> projects) {
         // Remove all old cards
         scriptListContainer.getChildren().clear();
         scriptCards.clear();
 
-        // If no scripts - show hint
+        for (LinkedProject project : projects) {
+            scriptListContainer.getChildren().add(createProjectPane(project));
+        }
+
+        // If no scripts at all - show hint
         if (entries.isEmpty()) {
-            showEmptyMessage();
+            if (projects.isEmpty()) {
+                showEmptyMessage();
+            }
             return;
         }
 
@@ -138,6 +170,57 @@ public class ScriptListPanel extends VBox {
     }
 
     private TitledPane createGroupPane(String groupName, List<ScriptEntry> groupEntries) {
+        TitledPane pane = new TitledPane("", createCardsBox(groupEntries));
+        pane.setGraphic(createGroupHeader(groupName, groupEntries));
+        rememberExpansion(pane, "group:" + groupName);
+        return pane;
+    }
+
+    /**
+     * A linked project: its eashell.json's scripts as read-only cards, any problems found
+     * in the file above them, and UNLINK in the header. The file path is in the tooltip.
+     */
+    private TitledPane createProjectPane(LinkedProject project) {
+        VBox content = new VBox(8);
+        for (String problem : project.problems()) {
+            Label problemLabel = new Label("⚠ " + problem);
+            problemLabel.getStyleClass().add("project-problem");
+            problemLabel.setWrapText(true);
+            content.getChildren().add(problemLabel);
+        }
+        if (project.scripts().isEmpty() && project.problems().isEmpty()) {
+            Label emptyLabel = new Label(I18n.t("project.empty"));
+            emptyLabel.getStyleClass().add("project-problem");
+            emptyLabel.setWrapText(true);
+            content.getChildren().add(emptyLabel);
+        }
+        content.getChildren().add(createCardsBox(project.scripts()));
+
+        HBox header = createGroupHeader(I18n.t("project.groupPrefix") + project.group(), project.scripts());
+        Button unlinkBtn = StyleManager.createSmallButton(I18n.t("project.unlink"), StyleManager.BTN_NEUTRAL);
+        unlinkBtn.setOnAction(e -> onUnlinkProject.accept(project.file()));
+        unlinkBtn.setOnMouseClicked(Event::consume);
+        header.getChildren().add(unlinkBtn);
+
+        TitledPane pane = new TitledPane("", content);
+        pane.setGraphic(header);
+        pane.setTooltip(new Tooltip(project.file().toString()));
+        rememberExpansion(pane, "project:" + project.file());
+        return pane;
+    }
+
+    private void rememberExpansion(TitledPane pane, String key) {
+        pane.setExpanded(!collapsedGroups.contains(key));
+        pane.expandedProperty().addListener((obs, was, isExpanded) -> {
+            if (isExpanded) {
+                collapsedGroups.remove(key);
+            } else {
+                collapsedGroups.add(key);
+            }
+        });
+    }
+
+    private VBox createCardsBox(List<ScriptEntry> groupEntries) {
         VBox cardsBox = new VBox(10);
         cardsBox.setPadding(new Insets(5, 0, 0, 0));
 
@@ -150,11 +233,7 @@ public class ScriptListPanel extends VBox {
 
             cardsBox.getChildren().add(card);
         }
-
-        TitledPane pane = new TitledPane("", cardsBox);
-        pane.setGraphic(createGroupHeader(groupName, groupEntries));
-        pane.setExpanded(true);
-        return pane;
+        return cardsBox;
     }
 
     /**

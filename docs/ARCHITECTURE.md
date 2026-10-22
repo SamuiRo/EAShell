@@ -83,20 +83,24 @@ com.eashell
 ├── Launcher.java ..................... Packaging-only entry point; does NOT extend Application
 ├── model/
 │   ├── ScriptEntry.java .............. Data record: id (UUID), name, group (nullable), workingDir,
-│   │                                   List<String> commands. equals/hashCode are ID-ONLY.
+│   │                                   List<String> commands, env (nullable), transient
+│   │                                   linkedSource. equals/hashCode are ID-ONLY.
+│   ├── ProjectFile.java .............. Parses a linked project's eashell.json → LinkedProject
+│   │                                   (group, read-only ScriptEntries with derived ids, problems)
 │   ├── ScriptRepository.java ......... In-memory List + Gson read/write of eashell_data.json,
 │   │                                   atomic save, corrupt-file recovery, legacy-path migration
 │   ├── AppSettings.java .............. Preferences (theme, console font, wrap, confirm-delete) +
 │   │                                   remembered window geometry; normalize() sanitizes on load
 │   └── SettingsRepository.java ....... Gson read/write of settings.json; unreadable → defaults
 ├── service/
+│   ├── ProjectFileWatcher.java ....... WatchService on linked files' folders → onChange(file)
 │   └── ProcessRunner.java ............ Runnable. Executes a ScriptEntry's commands sequentially,
 │                                       pumps process output into a TextArea through a throttled
 │                                       buffer, exposes sendInput() for stdin, fires onStatusChange
 ├── ui/
 │   ├── MainWindow.java ............... Composition root + all user-action handlers + process registry
 │   ├── components/
-│   │   ├── TopBar.java ............... Title, "Running: N" poller, [+ NEW SCRIPT], [⏹ STOP ALL],
+│   │   ├── TopBar.java ............... Title, "Running: N" (bound), [+ NEW SCRIPT], [⏹ STOP ALL],
 │   │   │                              [⚙ SETTINGS], [? HELP]
 │   │   ├── ScriptListPanel.java ...... Left 40%: one TitledPane per group → ScriptCards, id→card index
 │   │   ├── ScriptCard.java ........... One script: title+status dot, path, commands, RUN/EDIT/DELETE
@@ -398,6 +402,28 @@ Brand text (`EA Shell`, `⚡ Shell`) and status emoji stay in `Constants`.
   has different `{n}` placeholders, and if an unescaped `'` would make `MessageFormat` eat text.
 - **Adding a language:** copy `messages.properties` to `messages_<code>.properties`, translate the
   values, add one constant to `Language`. No other code changes.
+
+### 7b. Linked projects — `eashell.json` (v2.3.0)
+
+A project folder can be *linked*: its `eashell.json` (format: [`AI_AGENTS.md`](AI_AGENTS.md),
+schema: [`eashell.schema.json`](eashell.schema.json)) is shown as a separate, read-only group that
+reloads whenever the file changes. The intended writer is an AI agent working on that project.
+
+- **Storage.** `settings.json` → `linkedProjects` (absolute file paths). Linked scripts are never
+  added to `ScriptRepository`; `ScriptEntry.linkedSource` is `transient`, so they can't leak into
+  `eashell_data.json` either.
+- **Identity.** `ProjectFile.idFor(file, name)` = name-based UUID of (lower-cased path, name), so a
+  reload yields the same ids and a running linked script stays attached to its card (rule 2).
+- **Live reload.** `ProjectFileWatcher` (own daemon thread, no JavaFX) watches each linked file's
+  folder for CREATE/MODIFY/DELETE — CREATE matters because many writers save via temp-file +
+  rename. `MainWindow.onProjectFileChanged` hops to the FX thread and debounces per file
+  (`PROJECT_RELOAD_DEBOUNCE_MS`), then `reloadProject` re-parses and calls `refreshScriptList()`.
+- **Failure handling.** One bad script entry → skipped, listed as a problem above the group. An
+  unreadable / non-JSON file (`fatal`) → the previous good scripts stay with the error shown.
+- **Safety.** Linking is an explicit user action (`🔗 LINK PROJECT` / Ctrl+L); nothing is linked
+  or run automatically. Cards of linked scripts have only RUN.
+- `ScriptListPanel` remembers collapsed groups for the session, since live reloads rebuild the
+  list often (still not persisted across restarts — §9).
 
 ---
 

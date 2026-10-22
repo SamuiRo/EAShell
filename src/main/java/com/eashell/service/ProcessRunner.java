@@ -29,6 +29,7 @@ public class ProcessRunner implements Runnable {
     private int pendingLineLength = 0;
     private int currentLineStartInBuffer = 0;
     private boolean discardPendingAreaLine = false;
+    private boolean pendingCarriageReturn = false; // saw \r, next char decides: \n = keep line, else rewind
 
     public ProcessRunner(ScriptEntry entry, TextArea outputArea, Tab tab,
                           BiConsumer<String, Boolean> onStatusChange) {
@@ -53,11 +54,18 @@ public class ProcessRunner implements Runnable {
                 ProcessBuilder pb = new ProcessBuilder();
                 pb.directory(new File(entry.getWorkingDir()));
 
-                if (System.getProperty("os.name").toLowerCase().contains("windows")) {
-
-                    //  pb.command("cmd.exe", "/c", command);
-                    String utf8Command = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " + command;
-                    pb.command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", utf8Command);
+                boolean windows = System.getProperty("os.name").toLowerCase().contains("windows");
+                if (windows) {
+                    // The command itself travels in an environment variable, not on the command
+                    // line: Java doesn't escape embedded double quotes when it builds the Windows
+                    // command line, so `echo "hi"` or `git commit -m "msg"` reached PowerShell
+                    // with its quotes stripped (IMPROVEMENTS item 34). The -Command argument
+                    // below is a fixed string with no quotes in it. (-EncodedCommand would also
+                    // avoid the quoting, but with redirected streams PowerShell then emits errors
+                    // and progress as CLIXML instead of text.)
+                    pb.command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                            "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
+                                    + ". ([ScriptBlock]::Create($env:" + Constants.COMMAND_ENV_VAR + "))");
                 } else {
                     pb.command("sh", "-c", command);
                 }
@@ -65,6 +73,12 @@ public class ProcessRunner implements Runnable {
                 pb.redirectErrorStream(true);
                 pb.environment().put("NO_COLOR", "1");
                 pb.environment().put("TERM", "dumb");
+                if (entry.getEnv() != null) {
+                    pb.environment().putAll(entry.getEnv()); // per-script vars win over the defaults above
+                }
+                if (windows) {
+                    pb.environment().put(Constants.COMMAND_ENV_VAR, command); // last: can't be overridden
+                }
                 process = pb.start();
                 writer = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), Constants.CONSOLE_CHARSET));
 
@@ -109,6 +123,9 @@ public class ProcessRunner implements Runnable {
                 bufferOutput(chunk);
             }
 
+            synchronized (outputBuffer) {
+                pendingCarriageReturn = false; // a \r as the very last output byte changes nothing
+            }
             flushBuffer();
         } catch (IOException e) {
             if (running) {
@@ -122,13 +139,22 @@ public class ProcessRunner implements Runnable {
             // Emulate a terminal's carriage-return-driven line overwrite: a bare \r rewinds
             // to the start of the current (not yet newline-terminated) line instead of
             // producing a new one, so progress bars collapse into a single updating line.
+            //
+            // Only a *bare* \r rewinds. \r\n is an ordinary Windows line ending and must keep
+            // the line - rewinding on its \r erased the text of every CRLF line, leaving only
+            // blank lines (IMPROVEMENTS item 33). Whether a \r is bare is only known from the
+            // next character, which may arrive in the next chunk, so the decision is deferred
+            // via pendingCarriageReturn. Runs of \r (\r\r\n) count as one.
             for (int i = 0; i < text.length(); i++) {
                 char c = text.charAt(i);
-                if (c == '\r') {
-                    outputBuffer.setLength(currentLineStartInBuffer);
-                    if (currentLineStartInBuffer == 0) {
-                        discardPendingAreaLine = true;
+                if (pendingCarriageReturn && c != '\r') {
+                    pendingCarriageReturn = false;
+                    if (c != '\n') {
+                        rewindCurrentLine();
                     }
+                }
+                if (c == '\r') {
+                    pendingCarriageReturn = true;
                 } else {
                     outputBuffer.append(c);
                     if (c == '\n') {
@@ -147,6 +173,15 @@ public class ProcessRunner implements Runnable {
                     outputBuffer.length() > Constants.FLUSH_THRESHOLD) {
                 flushBuffer();
             }
+        }
+    }
+
+    // Drops the current, not yet newline-terminated line - from the buffer, or, if it was
+    // already flushed to the TextArea, by asking the next flush to delete it there.
+    private void rewindCurrentLine() {
+        outputBuffer.setLength(currentLineStartInBuffer);
+        if (currentLineStartInBuffer == 0) {
+            discardPendingAreaLine = true;
         }
     }
 

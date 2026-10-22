@@ -92,6 +92,20 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    void linkedProjectsRoundTripAndAreDeduplicated() throws Exception {
+        Files.writeString(settingsFile(),
+                "{ \"linkedProjects\": [\"C:\\\\a\\\\eashell.json\", \"C:\\\\a\\\\eashell.json\", \"\", \"D:\\\\b\\\\eashell.json\"] }",
+                StandardCharsets.UTF_8);
+
+        AppSettings s = new SettingsRepository(settingsFile()).load();
+        assertEquals(java.util.List.of("C:\\a\\eashell.json", "D:\\b\\eashell.json"), s.getLinkedProjects());
+
+        AppSettings edited = new AppSettings();
+        s.applyPreferencesFrom(edited);
+        assertEquals(2, s.getLinkedProjects().size(), "the Settings dialog must not touch linked projects");
+    }
+
+    @Test
     void applyPreferencesFromLeavesGeometryAlone() {
         AppSettings target = new AppSettings();
         target.setWindowGeometry(1, 2, 800, 600);

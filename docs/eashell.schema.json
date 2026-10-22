@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/SamuiRo/EAShell/master/docs/eashell.schema.json",
+  "title": "EAShell project commands (eashell.json)",
+  "description": "Commands for a project, shown in EAShell as a linked, live-reloading group. Place the file in the project's root folder. See docs/AI_AGENTS.md.",
+  "type": "object",
+  "required": ["scripts"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional link to this schema, for editors and agents."
+    },
+    "group": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Group title shown in EAShell. Defaults to the name of the folder containing this file."
+    },
+    "scripts": {
+      "type": "array",
+      "description": "The commands. Each entry becomes one card with a RUN button; the group's RUN GROUP starts all of them in parallel.",
+      "items": {
+        "type": "object",
+        "required": ["name", "commands"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique within this file. Also the script's identity: renaming it creates a new script."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Working directory, relative to this file's folder (absolute paths also work). Defaults to this file's folder."
+          },
+          "commands": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Run one after another, each in a fresh shell (PowerShell on Windows, sh -c elsewhere). State such as cd or variables does not carry over between lines - chain them on one line instead. Long-running commands (dev servers, watchers) belong last."
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": { "type": ["string", "number", "boolean"] },
+            "description": "Extra environment variables for these commands, e.g. { \"PORT\": \"3000\" }."
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

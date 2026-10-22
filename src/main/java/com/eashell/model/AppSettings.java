@@ -4,6 +4,10 @@ import com.eashell.util.Constants;
 import com.eashell.util.Language;
 import com.eashell.util.Theme;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+
 /**
  * User preferences + remembered window state, persisted to settings.json next to (never
  * inside) eashell_data.json - UI state must not be mixed into the script file.
@@ -20,6 +24,10 @@ public class AppSettings {
     private boolean wrapConsoleText = true;
     private boolean confirmDelete = true;
     private boolean rememberWindow = true;
+
+    // Absolute paths of linked projects' eashell.json files, in display order. Linking is
+    // always an explicit user action - nothing is ever added here automatically.
+    private List<String> linkedProjects = new ArrayList<>();
 
     // Remembered window geometry - null until the window has been closed once.
     private Double windowX;
@@ -40,6 +48,7 @@ public class AppSettings {
         c.wrapConsoleText = wrapConsoleText;
         c.confirmDelete = confirmDelete;
         c.rememberWindow = rememberWindow;
+        c.linkedProjects = new ArrayList<>(linkedProjects);
         c.windowX = windowX;
         c.windowY = windowY;
         c.windowWidth = windowWidth;
@@ -54,6 +63,9 @@ public class AppSettings {
      */
     public AppSettings normalize() {
         language = Language.fromCode(language).getCode();
+        linkedProjects = linkedProjects == null ? new ArrayList<>()
+                : new ArrayList<>(new LinkedHashSet<>(linkedProjects)); // drop duplicates, keep order
+        linkedProjects.removeIf(p -> p == null || p.isBlank());
         theme = Theme.fromId(theme).name();
         if (!Constants.CONSOLE_FONT_SIZES.contains(consoleFontSize)) {
             consoleFontSize = Constants.DEFAULT_CONSOLE_FONT_SIZE;
@@ -78,6 +90,11 @@ public class AppSettings {
         wrapConsoleText = other.wrapConsoleText;
         confirmDelete = other.confirmDelete;
         rememberWindow = other.rememberWindow;
+    }
+
+    /** Live list - MainWindow adds/removes and then saves. */
+    public List<String> getLinkedProjects() {
+        return linkedProjects;
     }
 
     public Language getLanguage() {
