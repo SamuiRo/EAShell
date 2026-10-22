@@ -15,6 +15,10 @@
       "minLength": 1,
       "description": "Group title shown in EAShell. Defaults to the name of the folder containing this file."
     },
+    "note": {
+      "type": "string",
+      "description": "Shown when hovering the (?) next to the group's name. Use it for what the developer needs before starting anything - most often the start order (\"1) API server 2) Seed DB 3) Frontend\") or prerequisites."
+    },
     "scripts": {
       "type": "array",
       "description": "The commands. Each entry becomes one card with a RUN button; the group's RUN GROUP starts all of them in parallel.",
@@ -36,6 +40,10 @@
             "minItems": 1,
             "items": { "type": "string", "minLength": 1 },
             "description": "Run one after another, each in a fresh shell (PowerShell on Windows, sh -c elsewhere). State such as cd or variables does not carry over between lines - chain them on one line instead. Long-running commands (dev servers, watchers) belong last."
+          },
+          "note": {
+            "type": "string",
+            "description": "Shown when hovering the (?) next to this script's name: what it does, when to run it, what it needs first."
           },
           "env": {
             "type": "object",

@@ -91,7 +91,8 @@ com.eashell
 │   │                                   atomic save, corrupt-file recovery, legacy-path migration
 │   ├── AppSettings.java .............. Preferences (theme, console font, wrap, confirm-delete) +
 │   │                                   remembered window geometry; normalize() sanitizes on load
-│   └── SettingsRepository.java ....... Gson read/write of settings.json; unreadable → defaults
+│   ├── SettingsRepository.java ....... Gson read/write of settings.json; unreadable → defaults
+│   └── GroupNotesRepository.java ..... Notes for the user's own groups ⇄ group_notes.json
 ├── service/
 │   ├── ProjectFileWatcher.java ....... WatchService on linked files' folders → onChange(file)
 │   └── ProcessRunner.java ............ Runnable. Executes a ScriptEntry's commands sequentially,
@@ -103,6 +104,7 @@ com.eashell
 │   │   ├── TopBar.java ............... Title, "Running: N" (bound), [+ NEW SCRIPT], [⏹ STOP ALL],
 │   │   │                              [⚙ SETTINGS], [? HELP]
 │   │   ├── ScriptListPanel.java ...... Left 40%: one TitledPane per group → ScriptCards, id→card index
+│   │   ├── NoteBadge.java ............ The (?) beside a script/group name: tooltip = note, click = edit
 │   │   ├── ScriptCard.java ........... One script: title+status dot, path, commands, RUN/EDIT/DELETE
 │   │   └── OutputPanel.java .......... Right 60%: TabPane, one console tab per run + stdin field
 │   └── dialogs/
@@ -110,6 +112,7 @@ com.eashell
 │       │                              commands textarea); validates and disables OK until valid
 │       ├── DeleteConfirmDialog.java .. Static confirm alert + "already running" warning
 │       ├── SettingsDialog.java ....... Edits AppSettings; pushes live previews through a callback
+│       ├── NoteDialog.java ........... Edit one note (script or group); blank = remove
 │       ├── HelpDialog.java ........... Tabs: Getting started / Shortcuts / Tips & limits / About
 │       └── DialogButtons.java ........ Translated OK/Cancel/Close + messageBox() for plain alerts
 └── util/
@@ -424,6 +427,23 @@ reloads whenever the file changes. The intended writer is an AI agent working on
   or run automatically. Cards of linked scripts have only RUN.
 - `ScriptListPanel` remembers collapsed groups for the session, since live reloads rebuild the
   list often (still not persisted across restarts — §9).
+
+### 7c. Notes (v2.4.0)
+
+A note is free text shown behind a small (?) `NoteBadge` beside a script's or a group's name
+(tooltip on hover, editor on click). Without a note the badge is invisible until its card / group
+header is hovered (`.note-badge.note-empty` in `app.css`) — no clutter, still one click away.
+
+- **Script notes:** `ScriptEntry.note`, saved in `eashell_data.json` with the script; editable from
+  the badge (`MainWindow.handleEditScriptNote`, via `ScriptEntry.copy()` to keep the id) or the
+  EDIT dialog.
+- **User group notes:** `group_notes.json`, `Map<groupName, note>` (Ungrouped = key `""`), in
+  `GroupNotesRepository`. A separate file because a group has no object of its own and
+  `eashell_data.json` is a bare array older versions must still read.
+- **Linked projects:** top-level `note` and per-script `note` in `eashell.json`; read-only, and no
+  badge is shown without one.
+- `ScriptListPanel` now groups by the stored group key (not the translated "Ungrouped" label), so
+  notes and collapse state are language-independent.
 
 ---
 

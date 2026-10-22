@@ -22,6 +22,22 @@ class ScriptEntryTest {
     }
 
     @Test
+    void noteSurvivesJsonRoundTripAndCopyKeepsId() {
+        ScriptEntry a = new ScriptEntry("id-1", "seed", "C:\\a", List.of("npm run seed"));
+        a.setNote("  Run after the API server is up  ");
+        assertEquals("Run after the API server is up", a.getNote());
+
+        ScriptEntry back = new Gson().fromJson(new Gson().toJson(a), ScriptEntry.class);
+        assertEquals("Run after the API server is up", back.getNote());
+
+        ScriptEntry copy = a.copy();
+        copy.setNote("   ");
+        assertEquals("id-1", copy.getId());
+        assertNull(copy.getNote(), "a blank note is stored as no note");
+        assertEquals("Run after the API server is up", a.getNote(), "copy must not alias the original");
+    }
+
+    @Test
     void entriesWithDifferentIdsAreNotEqualEvenWithTheSameName() {
         // The 3-arg constructor mints a fresh id every time - two "build" entries created
         // independently must not collide, unlike the old name-based equality.

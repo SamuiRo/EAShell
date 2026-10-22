@@ -20,6 +20,8 @@ public class Constants {
     public static final Path LOCK_FILE = DATA_DIR.resolve("eashell.lock");
     // UI preferences + window geometry - a separate file, never mixed into the script list.
     public static final Path SETTINGS_FILE = DATA_DIR.resolve("settings.json");
+    // Notes for the user's own script groups (a group has no object of its own to hold one).
+    public static final Path GROUP_NOTES_FILE = DATA_DIR.resolve("group_notes.json");
 
     // Buffer settings
     public static final int MAX_BUFFER_SIZE = 10000;
@@ -54,6 +56,11 @@ public class Constants {
     public static final List<Integer> CONSOLE_FONT_SIZES = List.of(10, 11, 12, 13, 14, 16, 18, 20);
     public static final int DEFAULT_CONSOLE_FONT_SIZE = 12;
     public static final String CONSOLE_FONT_CLASS_PREFIX = "console-font-";
+
+    // Notes - the (?) badge's tooltip
+    public static final int NOTE_TOOLTIP_MAX_WIDTH = 380;
+    public static final int NOTE_TOOLTIP_SHOW_DELAY_MS = 150;
+    public static final int NOTE_DIALOG_WIDTH = 460;
 
     // Linked projects (eashell.json)
     // Quiet period after the last change event before a linked file is re-read - one save

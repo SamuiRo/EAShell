@@ -559,3 +559,49 @@
     -fx-font-size: 12px;
     -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
 }
+
+/* === Note badge (?) - NoteBadge ===
+ * A small circled "?" next to a script's or group's name; hover shows the note.
+ * Without a note it is invisible until its card / group header is hovered, so empty notes
+ * add no clutter but stay one click away. */
+
+.note-badge {
+    -fx-text-fill: -text-on-accent;
+    -fx-background-color: -accent-flat;
+    -fx-background-radius: 9;
+    -fx-min-width: 18;
+    -fx-min-height: 18;
+    -fx-max-width: 18;
+    -fx-max-height: 18;
+    -fx-alignment: center;
+    -fx-font-size: 11px;
+    -fx-font-weight: 700;
+    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+}
+
+.note-badge.note-editable {
+    -fx-cursor: hand;
+}
+
+.note-badge.note-editable:hover {
+    -fx-background-color: -accent-small-hover;
+}
+
+.note-badge.note-empty {
+    -fx-opacity: 0;
+}
+
+.script-card:hover .note-badge.note-empty,
+.titled-pane > .title:hover .note-badge.note-empty {
+    -fx-opacity: 0.45;
+}
+
+.script-card:hover .note-badge.note-empty:hover,
+.titled-pane > .title:hover .note-badge.note-empty:hover {
+    -fx-opacity: 1;
+}
+
+.tooltip.note-tooltip {
+    -fx-font-size: 13px;
+    -fx-padding: 8 10;
+}

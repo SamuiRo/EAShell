@@ -44,6 +44,7 @@ public final class HelpContent {
 
     public static List<Section> tips() {
         return List.of(
+                section("help.tips.notes"),
                 section("help.tips.projects"),
                 section("help.tips.shell"),
                 section("help.tips.interactive"),

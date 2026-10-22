@@ -155,6 +155,15 @@ public class ScriptDialog {
             commandsArea.setText(String.join("\n", existingEntry.getCommands()));
         }
 
+        // Note - optional hint shown behind the card's (?) badge
+        TextArea noteArea = new TextArea();
+        noteArea.setPromptText(I18n.t("note.prompt"));
+        noteArea.setWrapText(true);
+        noteArea.setPrefRowCount(2);
+        if (existingEntry != null && existingEntry.getNote() != null) {
+            noteArea.setText(existingEntry.getNote());
+        }
+
         // Add to grid
         grid.add(StyleManager.createLabel(I18n.t("script.name")), 0, 0);
         grid.add(nameField, 1, 0);
@@ -165,9 +174,11 @@ public class ScriptDialog {
         grid.add(groupField, 1, 2, 2, 1);
         grid.add(StyleManager.createLabel(I18n.t("script.commands")), 0, 3);
         grid.add(commandsArea, 1, 3, 2, 1);
+        grid.add(StyleManager.createLabel(I18n.t("script.note")), 0, 4);
+        grid.add(noteArea, 1, 4, 2, 1);
 
         // Store references for extraction
-        grid.setUserData(new FormData(nameField, pathField, groupField, commandsArea));
+        grid.setUserData(new FormData(nameField, pathField, groupField, commandsArea, noteArea));
 
         return grid;
     }
@@ -197,6 +208,7 @@ public class ScriptDialog {
                 ? new ScriptEntry(existingEntry.getId(), name, path, commands)
                 : new ScriptEntry(name, path, commands);
         entry.setGroup(group);
+        entry.setNote(data.noteArea.getText());
         if (existingEntry != null) {
             entry.setEnv(existingEntry.getEnv()); // not editable here - just don't drop it
         }
@@ -208,12 +220,15 @@ public class ScriptDialog {
         final TextField pathField;
         final ComboBox<String> groupField;
         final TextArea commandsArea;
+        final TextArea noteArea;
 
-        FormData(TextField nameField, TextField pathField, ComboBox<String> groupField, TextArea commandsArea) {
+        FormData(TextField nameField, TextField pathField, ComboBox<String> groupField, TextArea commandsArea,
+                 TextArea noteArea) {
             this.nameField = nameField;
             this.pathField = pathField;
             this.groupField = groupField;
             this.commandsArea = commandsArea;
+            this.noteArea = noteArea;
         }
     }
 }

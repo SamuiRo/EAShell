@@ -21,7 +21,8 @@ import java.util.function.Consumer;
  *
  * Visual card structure:
  * ┌────────────────────────────────────────┐
- * │ Script Name ⚫        (name + status)  │
+ * │ Script Name ⚫ (?)    (name, status,   │
+ * │                        note badge)     │
  * │ 📁 /path/to/folder   (working dir)    │
  * │ ▶ npm install        (command 1)      │
  * │ ▶ npm start          (command 2)      │
@@ -42,15 +43,18 @@ public class ScriptCard extends VBox {
     private final Consumer<ScriptEntry> onRun; // Callback when RUN is clicked
     private final Consumer<ScriptEntry> onEdit; // Callback when EDIT is clicked
     private final Consumer<ScriptEntry> onDelete; // Callback when DELETE is clicked
+    private final Consumer<ScriptEntry> onEditNote; // Callback when the (?) note badge is clicked
 
     public ScriptCard(ScriptEntry entry,
                       Consumer<ScriptEntry> onRun,
                       Consumer<ScriptEntry> onEdit,
-                      Consumer<ScriptEntry> onDelete) {
+                      Consumer<ScriptEntry> onDelete,
+                      Consumer<ScriptEntry> onEditNote) {
         this.entry = entry;
         this.onRun = onRun;
         this.onEdit = onEdit;
         this.onDelete = onDelete;
+        this.onEditNote = onEditNote;
         this.statusLabel = new Label();
 
         initializeCard();
@@ -110,6 +114,17 @@ public class ScriptCard extends VBox {
         StyleManager.setStoppedStatus(statusLabel);
 
         titleBox.getChildren().addAll(nameLabel, statusLabel);
+
+        // === NOTE BADGE (?) ===
+        // A linked script's note lives in eashell.json - shown, not editable, and no badge
+        // without one. A user script's badge also appears (on hover) to add a note.
+        if (entry.isLinked()) {
+            if (entry.getNote() != null) {
+                titleBox.getChildren().add(new NoteBadge(entry.getNote(), null));
+            }
+        } else {
+            titleBox.getChildren().add(new NoteBadge(entry.getNote(), () -> onEditNote.accept(entry)));
+        }
         return titleBox;
     }
 

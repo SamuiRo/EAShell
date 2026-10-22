@@ -56,6 +56,23 @@ class ProjectFileTest {
     }
 
     @Test
+    void readsGroupAndScriptNotes() throws Exception {
+        Path file = write("""
+                { "note": "Start API server first, then Frontend.",
+                  "scripts": [
+                    { "name": "Seed DB", "commands": ["npm run seed"], "note": "Run once after a fresh DB." },
+                    { "name": "Tests", "commands": ["npm test"], "note": "   " },
+                    { "name": "Plain", "commands": ["x"] }
+                  ] }""");
+
+        LinkedProject p = ProjectFile.load(file);
+        assertEquals("Start API server first, then Frontend.", p.note());
+        assertEquals("Run once after a fresh DB.", p.scripts().get(0).getNote());
+        assertNull(p.scripts().get(1).getNote(), "a blank note is no note");
+        assertNull(p.scripts().get(2).getNote());
+    }
+
+    @Test
     void groupDefaultsToFolderName() throws Exception {
         Path file = write("{ \"scripts\": [ { \"name\": \"a\", \"commands\": [\"x\"] } ] }");
         assertEquals("shop-app", ProjectFile.load(file).group());

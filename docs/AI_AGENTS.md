@@ -34,10 +34,13 @@ Rules EAShell follows, so this is safe:
 {
   "$schema": "https://raw.githubusercontent.com/SamuiRo/EAShell/master/docs/eashell.schema.json",
   "group": "Shop App",
+  "note": "Start order: 1) API server 2) Seed DB (first run only) 3) Frontend",
   "scripts": [
     { "name": "API server", "cwd": "server", "commands": ["npm run dev"], "env": { "PORT": "3000" } },
-    { "name": "Frontend",   "cwd": "client", "commands": ["npx ng serve --port 4200"] },
-    { "name": "Seed DB",    "cwd": "server", "commands": ["npm run seed"] },
+    { "name": "Frontend",   "cwd": "client", "commands": ["npx ng serve --port 4200"],
+      "note": "Proxies /api to localhost:3000 - start the API server first." },
+    { "name": "Seed DB",    "cwd": "server", "commands": ["npm run seed"],
+      "note": "Wipes and refills the dev database. Run once after a fresh clone." },
     { "name": "Tests",      "cwd": "server", "commands": ["npm test"] }
   ]
 }
@@ -46,10 +49,12 @@ Rules EAShell follows, so this is safe:
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `group` | no | Group title in EAShell. Default: the folder's name. |
+| `note` | no | Group note, shown on hovering the group's (?) — typically the start order. |
 | `scripts[].name` | yes | Unique in the file. It is the script's identity — renaming it makes a new script. |
 | `scripts[].cwd` | no | Working directory, relative to the file's folder. Default: the file's folder. |
 | `scripts[].commands` | yes | Run one after another, each in a **fresh** shell (PowerShell on Windows, `sh -c` elsewhere). |
 | `scripts[].env` | no | Extra environment variables. |
+| `scripts[].note` | no | Script note, shown on hovering the card's (?) — what it does, when to run it. |
 
 The full JSON Schema is [`eashell.schema.json`](eashell.schema.json).
 
@@ -62,13 +67,16 @@ This project's runnable commands live in `eashell.json` in the repository root. 
 launches them from EAShell, which reloads the file automatically on every save — so whenever you
 add or change a way to run, build, test, seed or serve something, update `eashell.json` too.
 
-- Format: `{ "group": "...", "scripts": [ { "name", "cwd", "commands": [...], "env": {...} } ] }`.
+- Format: `{ "group": "...", "note": "...", "scripts": [ { "name", "cwd", "commands": [...], "env": {...}, "note": "..." } ] }`.
   Keep the `$schema` line: https://raw.githubusercontent.com/SamuiRo/EAShell/master/docs/eashell.schema.json
 - One script per thing the developer would start separately: backend dev server, frontend dev
   server, DB seed/migrate, tests, build. Short, clear names ("API server", "Frontend", "Seed DB").
 - `cwd` is relative to the repository root (e.g. "server", "client"). Don't use `cd` in commands.
 - Each line of `commands` runs in a fresh shell (PowerShell on Windows): `cd` and variables do not
   carry over to the next line. Put long-running commands (servers, watchers) last.
+- Use `note` (one or two short sentences) wherever a script's purpose or timing isn't obvious
+  from its name, e.g. "Run once after a fresh clone" or "Needs the API server running". Put the
+  start order of the whole setup in the top-level `note`. Keep notes current when things change.
 - Prefer the project's own scripts (`npm run dev`, `npm run seed`) over long inline commands.
 - Use `env` for ports and similar settings, never for secrets — the file is committed.
 - `name` must be unique and is the script's identity: don't rename scripts without a reason.

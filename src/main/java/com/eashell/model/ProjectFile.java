@@ -28,11 +28,13 @@ import java.util.UUID;
  * <pre>
  * {
  *   "group": "Shop App",                       optional, default: the folder's name
+ *   "note": "Start API server first",          optional, shown as the group's (?) hint
  *   "scripts": [
  *     { "name": "API server",                  required, unique within the file
  *       "cwd": "server",                       optional, relative to this file's folder
  *       "commands": ["npm run dev"],           required, run one after another
- *       "env": { "PORT": "3000" } }            optional
+ *       "env": { "PORT": "3000" },             optional
+ *       "note": "Needs the DB running" }       optional, shown as the card's (?) hint
  *   ]
  * }
  * </pre>
@@ -49,7 +51,7 @@ public final class ProjectFile {
     public static final String FILE_NAME = "eashell.json";
 
     /** Result of reading one linked file. problems are already translated, for display. */
-    public record LinkedProject(Path file, String group, List<ScriptEntry> scripts,
+    public record LinkedProject(Path file, String group, String note, List<ScriptEntry> scripts,
                                 List<String> problems, boolean fatal) {}
 
     public static LinkedProject load(Path file) {
@@ -65,7 +67,7 @@ public final class ProjectFile {
             String problem = Files.exists(abs)
                     ? I18n.t("project.error.read", e.getMessage())
                     : I18n.t("project.error.missing");
-            return new LinkedProject(abs, defaultGroup, List.of(), List.of(problem), true);
+            return new LinkedProject(abs, defaultGroup, null, List.of(), List.of(problem), true);
         }
         if (!json.isEmpty() && json.charAt(0) == '\uFEFF') {
             json = json.substring(1); // tolerate a BOM - some Windows editors write one
@@ -103,7 +105,11 @@ public final class ProjectFile {
                 problems.add(I18n.t("project.error.script", index, problem));
             }
         }
-        return new LinkedProject(abs, group, List.copyOf(scripts), List.copyOf(problems), false);
+        String note = stringOrNull(root.get("note"));
+        if (note != null && note.isBlank()) {
+            note = null;
+        }
+        return new LinkedProject(abs, group, note, List.copyOf(scripts), List.copyOf(problems), false);
     }
 
     /** Stable id for a linked script - see the class comment. Package-private for tests. */
@@ -169,6 +175,7 @@ public final class ProjectFile {
         ScriptEntry entry = new ScriptEntry(idFor(file, name), name, workingDir.toString(), commands);
         entry.setGroup(group);
         entry.setEnv(env == null || env.isEmpty() ? null : env);
+        entry.setNote(stringOrNull(obj.get("note")));
         entry.setLinkedSource(file.toString());
         out.add(entry);
         return null;
@@ -183,7 +190,7 @@ public final class ProjectFile {
     }
 
     private static LinkedProject fatal(Path file, String group, String problem) {
-        return new LinkedProject(file, group, List.of(), List.of(problem), true);
+        return new LinkedProject(file, group, null, List.of(), List.of(problem), true);
     }
 
     private static String rootCause(Throwable t) {

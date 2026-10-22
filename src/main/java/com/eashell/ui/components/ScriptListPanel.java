@@ -1,5 +1,6 @@
 package com.eashell.ui.components;
 
+import com.eashell.model.GroupNotesRepository;
 import com.eashell.model.ProjectFile.LinkedProject;
 import com.eashell.model.ScriptEntry;
 import com.eashell.util.Constants;
@@ -25,7 +26,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -39,10 +41,10 @@ import java.util.stream.Collectors;
  * ┌──────────────────────────────────────┐
  * │ 📋 SCRIPTS            [🔗 LINK PROJECT] │
  * ├──────────────────────────────────────┤
- * │ ▾ 🔗 Shop App [▶ RUN GROUP] [UNLINK] │ <- linked project (eashell.json),
+ * │ ▾ 🔗 Shop App (?) [▶ RUN GROUP] [UNLINK] │ <- linked project (eashell.json),
  * │   ⚠ problems in the file, if any    │    read-only cards (RUN only)
  * │   [ScriptCard] [ScriptCard]          │
- * │ ▾ Web [▶ RUN GROUP]                  │ <- the user's own groups
+ * │ ▾ Web (?) [▶ RUN GROUP]              │ <- the user's own groups; (?) = NoteBadge
  * │   [ScriptCard] ...                   │    (scrollable)
  * └──────────────────────────────────────┘
  */
@@ -61,6 +63,8 @@ public class ScriptListPanel extends VBox {
     private final Consumer<List<ScriptEntry>> onRunGroup; // Run every (not-already-running) script in a group
     private final Runnable onLinkProject;              // "🔗 LINK PROJECT"
     private final Consumer<Path> onUnlinkProject;      // A linked group's "UNLINK"
+    private final Consumer<ScriptEntry> onEditScriptNote; // A user script's (?) clicked
+    private final Consumer<String> onEditGroupNote;    // A user group's (?) clicked; arg = ScriptEntry.group (null = Ungrouped)
 
     // Groups the user collapsed, so a rebuild (which a live reload of eashell.json triggers
     // whenever an agent edits it) doesn't pop them back open. Session-only, not persisted.
@@ -71,7 +75,9 @@ public class ScriptListPanel extends VBox {
                            Consumer<ScriptEntry> onDelete,
                            Consumer<List<ScriptEntry>> onRunGroup,
                            Runnable onLinkProject,
-                           Consumer<Path> onUnlinkProject) {
+                           Consumer<Path> onUnlinkProject,
+                           Consumer<ScriptEntry> onEditScriptNote,
+                           Consumer<String> onEditGroupNote) {
         this.scriptCards = new HashMap<>();
         this.onRun = onRun;
         this.onEdit = onEdit;
@@ -79,6 +85,8 @@ public class ScriptListPanel extends VBox {
         this.onRunGroup = onRunGroup;
         this.onLinkProject = onLinkProject;
         this.onUnlinkProject = onUnlinkProject;
+        this.onEditScriptNote = onEditScriptNote;
+        this.onEditGroupNote = onEditGroupNote;
 
         // Spacing between panel elements
         setSpacing(10);
@@ -143,7 +151,8 @@ public class ScriptListPanel extends VBox {
      * (null -> "Ungrouped"). Grouping is a view-only concern - it doesn't touch the
      * repository or how scripts run.
      */
-    public void refresh(List<ScriptEntry> entries, List<LinkedProject> projects) {
+    public void refresh(List<ScriptEntry> entries, List<LinkedProject> projects,
+                        Map<String, String> groupNotes) {
         // Remove all old cards
         scriptListContainer.getChildren().clear();
         scriptCards.clear();
@@ -160,19 +169,29 @@ public class ScriptListPanel extends VBox {
             return;
         }
 
+        // Grouped by the stored group key (null -> ""), not the translated "Ungrouped" label,
+        // so notes and collapse state don't depend on the UI language; sorted by what's shown.
         Map<String, List<ScriptEntry>> byGroup = entries.stream()
                 .collect(Collectors.groupingBy(
-                        e -> e.getGroup() == null ? I18n.t("scripts.ungrouped") : e.getGroup(),
-                        TreeMap::new, Collectors.toList()));
+                        e -> GroupNotesRepository.keyFor(e.getGroup()),
+                        LinkedHashMap::new, Collectors.toList()));
 
-        byGroup.forEach((groupName, groupEntries) ->
-                scriptListContainer.getChildren().add(createGroupPane(groupName, groupEntries)));
+        byGroup.keySet().stream()
+                .sorted(Comparator.comparing(this::groupLabel))
+                .forEach(key -> scriptListContainer.getChildren().add(
+                        createGroupPane(key, byGroup.get(key), groupNotes.get(key))));
     }
 
-    private TitledPane createGroupPane(String groupName, List<ScriptEntry> groupEntries) {
+    private String groupLabel(String groupKey) {
+        return groupKey.equals(GroupNotesRepository.UNGROUPED_KEY) ? I18n.t("scripts.ungrouped") : groupKey;
+    }
+
+    private TitledPane createGroupPane(String groupKey, List<ScriptEntry> groupEntries, String note) {
         TitledPane pane = new TitledPane("", createCardsBox(groupEntries));
-        pane.setGraphic(createGroupHeader(groupName, groupEntries));
-        rememberExpansion(pane, "group:" + groupName);
+        String group = groupKey.equals(GroupNotesRepository.UNGROUPED_KEY) ? null : groupKey;
+        NoteBadge badge = new NoteBadge(note, () -> onEditGroupNote.accept(group));
+        pane.setGraphic(createGroupHeader(groupLabel(groupKey), badge, groupEntries));
+        rememberExpansion(pane, "group:" + groupKey);
         return pane;
     }
 
@@ -196,7 +215,9 @@ public class ScriptListPanel extends VBox {
         }
         content.getChildren().add(createCardsBox(project.scripts()));
 
-        HBox header = createGroupHeader(I18n.t("project.groupPrefix") + project.group(), project.scripts());
+        // Read-only: the note comes from eashell.json, so no badge at all without one.
+        NoteBadge badge = project.note() == null ? null : new NoteBadge(project.note(), null);
+        HBox header = createGroupHeader(I18n.t("project.groupPrefix") + project.group(), badge, project.scripts());
         Button unlinkBtn = StyleManager.createSmallButton(I18n.t("project.unlink"), StyleManager.BTN_NEUTRAL);
         unlinkBtn.setOnAction(e -> onUnlinkProject.accept(project.file()));
         unlinkBtn.setOnMouseClicked(Event::consume);
@@ -225,7 +246,7 @@ public class ScriptListPanel extends VBox {
         cardsBox.setPadding(new Insets(5, 0, 0, 0));
 
         for (ScriptEntry entry : groupEntries) {
-            ScriptCard card = new ScriptCard(entry, onRun, onEdit, onDelete);
+            ScriptCard card = new ScriptCard(entry, onRun, onEdit, onDelete, onEditScriptNote);
 
             // Save card in map for quick access, keyed by the stable id (not the display
             // name, which is neither unique nor stable across edits)
@@ -243,7 +264,7 @@ public class ScriptListPanel extends VBox {
      * instead of the per-card RUN button's blocking "already running" warning firing once per
      * already-running script in the group.
      */
-    private HBox createGroupHeader(String groupName, List<ScriptEntry> groupEntries) {
+    private HBox createGroupHeader(String groupName, NoteBadge badge, List<ScriptEntry> groupEntries) {
         Label nameLabel = new Label(groupName);
         nameLabel.getStyleClass().add("group-header-label");
 
@@ -252,7 +273,11 @@ public class ScriptListPanel extends VBox {
         // Without this, clicking the button also toggles the TitledPane's expand/collapse.
         runGroupBtn.setOnMouseClicked(Event::consume);
 
-        HBox headerBox = new HBox(10, nameLabel, runGroupBtn);
+        HBox headerBox = new HBox(10, nameLabel);
+        if (badge != null) {
+            headerBox.getChildren().add(badge);
+        }
+        headerBox.getChildren().add(runGroupBtn);
         headerBox.setAlignment(Pos.CENTER_LEFT);
         return headerBox;
     }

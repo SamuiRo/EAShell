@@ -31,6 +31,7 @@ EAShell is a lightweight desktop application designed to simplify working with c
 - **🌐 English and Ukrainian interface** - Pick the language in Settings; adding another is one translation file
 - **⚙️ Settings** - Language, theme, console font size, line wrapping, delete confirmation, and remembered window size/position/divider
 - **🔗 Linked projects for AI agents** - Link a project folder and its `eashell.json` shows up as a live-reloading group: an AI agent (or you) writes the project's run/test/seed commands there and they appear instantly - see [docs/AI_AGENTS.md](docs/AI_AGENTS.md)
+- **❓ Notes** - A small (?) next to any script or group shows a note on hover - what a command is for, or in which order to start things. Hover a card or group header and click the faint (?) to add one
 - **❔ Built-in help** - Getting started, keyboard shortcuts, known limits, and an About tab showing the version and data folder (F1)
 - **⚡ Multi-threaded** - Run multiple scripts simultaneously (up to 8 at once) without blocking
 - **📦 Standalone Windows build** - `scripts/package.ps1` produces a self-contained `.exe` that needs no Java installed
@@ -147,6 +148,13 @@ of its own that updates the moment the file changes - ideal when an AI agent is 
 project and keeps the commands (backend, frontend, seed, tests) up to date for you. Linked scripts
 are read-only in EAShell and never start by themselves. Format, JSON schema and a ready-to-paste
 note for your project's `CLAUDE.md`/`AGENTS.md`: **[docs/AI_AGENTS.md](docs/AI_AGENTS.md)**.
+
+### Notes
+
+Hover a script card or a group header and a faint **(?)** appears next to the name - click it to
+write a note (what the command does, when to run it, in which order to start a group). Once a note
+exists the (?) stays visible and shows the note on hover. Script notes are also in the EDIT dialog.
+Linked projects take their notes from `eashell.json` (`"note"` on the file or on a script).
 
 ### Managing Scripts
 

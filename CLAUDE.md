@@ -53,6 +53,7 @@ App (Application)
  └── MainWindow ..................... composition root; owns ALL coordination
       ├── ScriptRepository ......... in-memory List + Gson ⇄ %USERPROFILE%\.eashell\eashell_data.json
       ├── SettingsRepository ....... AppSettings ⇄ settings.json (same dir); applied by applyVisualSettings
+      ├── GroupNotesRepository ..... user group notes ⇄ group_notes.json (script notes live on ScriptEntry)
       ├── linkedProjects ........... eashell.json per linked project → ProjectFile.load; ProjectFileWatcher reloads
       ├── runningProcesses ......... ConcurrentHashMap<scriptId, ProcessRunner>
       ├── executorService .......... bounded pool (8), daemon threads
@@ -182,7 +183,7 @@ Still-open traps:
 - `eashell_data.json` (repo root, legacy) and `%USERPROFILE%\.eashell\eashell_data.json` (current
   location), and `EAShell\data\eashell_data.json` inside any portable copy — the user's real script list with real local paths. Git-ignored. **Never read, edit,
   commit, or use its contents as example data.** If you need fixture data, invent it. The same
-  applies to `settings.json` beside it. To run the app against fixture data, pass
+  applies to `settings.json` and `group_notes.json` beside it. To run the app against fixture data, pass
   `-Deashell.data.dir=<some temp dir>` — that also keeps the single-instance lock separate.
 - `target/`, `dist/`, `.tools/` — build output, the installed portable app (with the user's data in
   `dist/EAShell/data/`), and downloaded JDK/Maven.

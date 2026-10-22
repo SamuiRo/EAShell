@@ -1,6 +1,7 @@
 package com.eashell.ui;
 
 import com.eashell.model.AppSettings;
+import com.eashell.model.GroupNotesRepository;
 import com.eashell.model.ProjectFile;
 import com.eashell.model.ProjectFile.LinkedProject;
 import com.eashell.model.ScriptEntry;
@@ -14,6 +15,7 @@ import com.eashell.ui.components.TopBar;
 import com.eashell.ui.dialogs.DeleteConfirmDialog;
 import com.eashell.ui.dialogs.DialogButtons;
 import com.eashell.ui.dialogs.HelpDialog;
+import com.eashell.ui.dialogs.NoteDialog;
 import com.eashell.ui.dialogs.ScriptDialog;
 import com.eashell.ui.dialogs.SettingsDialog;
 import com.eashell.util.AppPaths;
@@ -87,6 +89,9 @@ public class MainWindow {
     // Repository for saving/loading scripts from JSON file
     private final ScriptRepository repository;
 
+    // Notes for the user's own groups (group_notes.json); script notes live on ScriptEntry
+    private final GroupNotesRepository groupNotes;
+
     // Map of active or queued processes: script_id -> ProcessRunner (keyed by ScriptEntry.getId(),
     // NOT the display name - see CLAUDE.md rule 2).
     // ConcurrentHashMap because there can be concurrent access from different threads
@@ -118,6 +123,7 @@ public class MainWindow {
     public MainWindow(Stage primaryStage) {
         this.primaryStage = primaryStage;
         this.repository = new ScriptRepository();
+        this.groupNotes = new GroupNotesRepository();
         this.runningProcesses = new ConcurrentHashMap<>();
         this.settingsRepository = new SettingsRepository();
         this.settings = settingsRepository.load();
@@ -185,7 +191,9 @@ public class MainWindow {
                 this::handleDeleteScript,   // Callback when "✖ DELETE" is clicked
                 this::handleRunGroup,       // Callback when a group's "▶ RUN GROUP" is clicked
                 this::handleLinkProject,    // Callback for "🔗 LINK PROJECT"
-                this::handleUnlinkProject   // Callback for a linked group's "UNLINK"
+                this::handleUnlinkProject,  // Callback for a linked group's "UNLINK"
+                this::handleEditScriptNote, // Callback for a script card's (?) badge
+                this::handleEditGroupNote   // Callback for a group header's (?) badge
         );
 
         // === RIGHT PANEL - CONSOLE OUTPUT ===
@@ -261,6 +269,40 @@ public class MainWindow {
             repository.update(entry, newEntry); // Update in JSON
             refreshScriptList();                // Update card list
         });
+    }
+
+    /**
+     * EDIT A SCRIPT'S NOTE
+     *
+     * Called from the (?) badge on a user script's card - a quicker path than the full edit
+     * dialog, which also has the note field. Keeps the id (rule 2) via ScriptEntry.copy().
+     */
+    private void handleEditScriptNote(ScriptEntry entry) {
+        if (entry.isLinked()) {
+            return; // linked notes come from eashell.json; their badge isn't editable anyway
+        }
+        NoteDialog.show(primaryStage, I18n.t("note.header.script", entry.getName()), entry.getNote())
+                .ifPresent(note -> {
+                    ScriptEntry updated = entry.copy();
+                    updated.setNote(note);
+                    repository.update(entry, updated);
+                    refreshScriptList();
+                });
+    }
+
+    /**
+     * EDIT A GROUP'S NOTE
+     *
+     * Called from the (?) badge in a user group's header. group is ScriptEntry.group as
+     * stored (null = Ungrouped).
+     */
+    private void handleEditGroupNote(String group) {
+        String label = group == null ? I18n.t("scripts.ungrouped") : group;
+        NoteDialog.show(primaryStage, I18n.t("note.header.group", label), groupNotes.get(group))
+                .ifPresent(note -> {
+                    groupNotes.set(group, note);
+                    refreshScriptList();
+                });
     }
 
     /**
@@ -518,7 +560,8 @@ public class MainWindow {
         if (fresh.fatal() && previous != null && !previous.scripts().isEmpty() && Files.exists(file)) {
             List<String> problems = new ArrayList<>(fresh.problems());
             problems.add(I18n.t("project.keptPrevious"));
-            fresh = new LinkedProject(file, previous.group(), previous.scripts(), List.copyOf(problems), true);
+            fresh = new LinkedProject(file, previous.group(), previous.note(), previous.scripts(),
+                    List.copyOf(problems), true);
         }
         linkedProjects.put(file, fresh);
         refreshScriptList();
@@ -654,7 +697,7 @@ public class MainWindow {
      * Called after adding/editing/deleting a script.
      */
     private void refreshScriptList() {
-        scriptListPanel.refresh(repository.getAll(), new ArrayList<>(linkedProjects.values()));
+        scriptListPanel.refresh(repository.getAll(), new ArrayList<>(linkedProjects.values()), groupNotes.getAll());
 
         // refresh() rebuilds every card from scratch, so freshly built cards start
         // stopped even for scripts that are still running (or queued) - reapply the

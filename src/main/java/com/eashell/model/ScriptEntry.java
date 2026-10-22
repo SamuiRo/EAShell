@@ -12,6 +12,7 @@ public class ScriptEntry {
     private String workingDir;
     private List<String> commands;
     private Map<String, String> env; // extra environment variables; null = none
+    private String note;             // free-text hint: what it does, when/in which order to run; null = none
 
     // The eashell.json this script was read from, or null for a script the user created in
     // the app. transient: linked scripts are never written to eashell_data.json - the project
@@ -75,6 +76,24 @@ public class ScriptEntry {
 
     public void setEnv(Map<String, String> env) {
         this.env = env;
+    }
+
+    public String getNote() {
+        return note;
+    }
+
+    public void setNote(String note) {
+        this.note = note == null || note.isBlank() ? null : note.strip();
+    }
+
+    /** A field-for-field copy with the same id - for edits that must keep identity (rule 2). */
+    public ScriptEntry copy() {
+        ScriptEntry c = new ScriptEntry(id, name, workingDir, commands);
+        c.group = group;
+        c.env = env;
+        c.note = note;
+        c.linkedSource = linkedSource;
+        return c;
     }
 
     public String getLinkedSource() {
