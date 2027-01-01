@@ -1,11 +1,10 @@
 package com.eashell.ui.dialogs;
 
+import com.eashell.ui.components.StateMark;
 import com.eashell.util.Constants;
 import com.eashell.util.HelpContent;
 import com.eashell.util.I18n;
-import com.eashell.util.StyleManager;
 import javafx.scene.Node;
-import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
@@ -30,8 +29,6 @@ import java.util.List;
  *
  * Structure:
  * ┌─ Help ────────────────────────────────────────────────┐
- * │ EAShell - developer script launcher                   │
- * ├───────────────────────────────────────────────────────┤
  * │ [Getting started] [Shortcuts] [Tips & limits] [About] │
  * │ ┌───────────────────────────────────────────────────┐ │
  * │ │ Heading                                           │ │
@@ -45,21 +42,13 @@ public class HelpDialog {
 
     public static void show(Window owner) {
         Dialog<Void> dialog = new Dialog<>();
-        dialog.initOwner(owner);
-        dialog.setTitle(I18n.t("help.title"));
-        dialog.setHeaderText(I18n.t("help.header"));
+        Dialogs.setUp(dialog, owner, I18n.t("help.title"), DialogButtons.close());
         dialog.setResizable(true);
-
         DialogPane dialogPane = dialog.getDialogPane();
-        StyleManager.attachStylesheets(dialogPane); // dialogs don't inherit the main scene's sheets
-        dialogPane.getStyleClass().add("app-dialog");
         dialogPane.setPrefSize(Constants.HELP_DIALOG_WIDTH, Constants.HELP_DIALOG_HEIGHT);
-        ButtonType closeType = DialogButtons.close(); // translated - see DialogButtons
-        dialogPane.getButtonTypes().add(closeType);
-        dialogPane.lookupButton(closeType).getStyleClass().addAll("btn-large", StyleManager.BTN_NEUTRAL);
 
         TabPane tabs = new TabPane(
-                tab(I18n.t("help.tab.start"), sections(HelpContent.gettingStarted())),
+                tab(I18n.t("help.tab.start"), gettingStarted()),
                 tab(I18n.t("help.tab.shortcuts"), shortcuts()),
                 tab(I18n.t("help.tab.tips"), sections(HelpContent.tips())),
                 tab(I18n.t("help.tab.about"), about()));
@@ -84,6 +73,20 @@ public class HelpDialog {
         return box;
     }
 
+    private static VBox gettingStarted() {
+        GridPane marks = new GridPane();
+        marks.setHgap(12);
+        marks.setVgap(8);
+        HelpContent.marks().forEach((state, meaning) -> {
+            StateMark mark = new StateMark();
+            mark.setState(state);
+            marks.addRow(marks.getRowCount(), mark, text(meaning));
+        });
+        VBox box = sections(HelpContent.gettingStarted());
+        box.getChildren().addAll(heading(I18n.t("help.start.status.title")), marks);
+        return box;
+    }
+
     private static VBox shortcuts() {
         GridPane grid = new GridPane();
         grid.setHgap(24);
@@ -96,7 +99,7 @@ public class HelpDialog {
             grid.add(text(shortcut.value()), 1, row);
             row++;
         }
-        VBox box = new VBox(heading(I18n.t("help.tab.shortcuts")), grid);
+        VBox box = new VBox(grid);
         box.getStyleClass().add("help-content");
         return box;
     }
@@ -116,7 +119,7 @@ public class HelpDialog {
 
         List<HelpContent.Row> rows = HelpContent.aboutRows();
         for (int i = 0; i < rows.size(); i++) {
-            grid.add(StyleManager.createLabel(rows.get(i).label() + ":"), 0, i);
+            grid.add(label(rows.get(i).label()), 0, i);
             grid.add(infoField(rows.get(i).value()), 1, i);
         }
         VBox box = new VBox(heading(Constants.APP_TITLE), grid);
@@ -127,6 +130,12 @@ public class HelpDialog {
     private static Label heading(String text) {
         Label label = new Label(text);
         label.getStyleClass().add("help-heading");
+        return label;
+    }
+
+    private static Label label(String text) {
+        Label label = new Label(text);
+        label.getStyleClass().add("form-label");
         return label;
     }
 

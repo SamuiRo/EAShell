@@ -1,7 +1,6 @@
 # EAShell — Architecture
 
-> Version described: **2.2.0** (§3 and §7 updated for settings/help/themes; other sections were
-> last reviewed at 2.0.1) · Java 17 · JavaFX 17.0.2 · Maven
+> Version described: **2.5.0** · Java 17 · JavaFX 17.0.2 · Maven
 >
 > Companion documents: [`IMPROVEMENTS.md`](IMPROVEMENTS.md) (defects and technical debt) ·
 > [`ROADMAP.md`](ROADMAP.md) (feature designs and what is out of scope) ·
@@ -14,12 +13,12 @@
 
 EAShell is a single-window JavaFX desktop launcher for shell commands. A user stores named
 *scripts* (a working directory + an ordered list of shell commands, optionally assigned to a
-group), runs them with one click, answers prompts via stdin, and watches their combined
-stdout/stderr in per-script console tabs. Scripts are persisted to a JSON file under the user's
+group), runs them with one click, answers prompts via stdin, and sees each script's state, commands
+and combined stdout/stderr in one place. Scripts are persisted to a JSON file under the user's
 profile.
 
 There is no server, no database, no network layer, and no framework beyond JavaFX + Gson. The whole
-application is ~3300 lines of Java (wc, incl. comments) across 26 classes, with an English and a
+application is ~5800 lines of Java (wc, incl. comments) across 40 classes, with an English and a
 Ukrainian UI (§7a).
 
 **Design axes that shaped the code:**
@@ -31,14 +30,14 @@ Ukrainian UI (§7a).
 | Concurrency | One `ProcessRunner` per running script on a bounded thread pool (8) |
 | UI construction | 100% programmatic (no FXML), styles in a real CSS resource file |
 | Distribution | Launch4j `.exe` (needs a system JRE) **or** a self-contained jpackage app-image (does not) |
-| State | Held in memory by `MainWindow`; no observable-property bindings |
+| State | One `ScriptRun` per script, held by `MainWindow`; the UI listens to its revision number |
 
 ---
 
 ## 2. Build and packaging
 
 ```
-mvn clean package                →  target/EAShell-2.0.1.jar        (manifest Class-Path: libs/*)
+mvn clean package                →  target/EAShell-<version>.jar    (manifest Class-Path: libs/*)
                                      target/libs/*.jar               (deps + the app jar itself, staged by antrun)
                                      target/EAShell.exe              (Launch4j GUI wrapper, needs a system JRE 17+)
 mvn clean javafx:run             →  run from sources via javafx-maven-plugin
@@ -94,39 +93,47 @@ com.eashell
 │   ├── SettingsRepository.java ....... Gson read/write of settings.json; unreadable → defaults
 │   └── GroupNotesRepository.java ..... Notes for the user's own groups ⇄ group_notes.json
 ├── service/
-│   ├── ProjectFileWatcher.java ....... WatchService on linked files' folders → onChange(file)
-│   └── ProcessRunner.java ............ Runnable. Executes a ScriptEntry's commands sequentially,
-│                                       pumps process output into a TextArea through a throttled
-│                                       buffer, exposes sendInput() for stdin, fires onStatusChange
+│   ├── ProcessRunner.java ............ Runnable. Executes a ScriptEntry's commands sequentially and
+│   │                                   reports output and progress into a ScriptRun; sendInput(), stop()
+│   ├── ScriptRun.java ................ The latest run of one script: state, steps (one per command),
+│   │                                   output. No widgets; touched on the FX thread only
+│   ├── RunState.java ................. IDLE, WAITING, RUNNING, STOPPING, SUCCEEDED, FAILED, STOPPED
+│   ├── ConsoleBuffer.java ............ Output text → lines: \r, tabs, limits
+│   ├── ConsoleLine.java .............. One line and what it is (output, typed answer, error, warning)
+│   └── ProjectFileWatcher.java ....... WatchService on linked files' folders → onChange(file)
 ├── ui/
-│   ├── MainWindow.java ............... Composition root + all user-action handlers + process registry
+│   ├── MainWindow.java ............... Composition root, all user-action handlers, runs by script id
 │   ├── components/
-│   │   ├── TopBar.java ............... Title, "Running: N" (bound), [+ NEW SCRIPT], [⏹ STOP ALL],
-│   │   │                              [⚙ SETTINGS], [? HELP]
-│   │   ├── ScriptListPanel.java ...... Left 40%: one TitledPane per group → ScriptCards, id→card index
-│   │   ├── NoteBadge.java ............ The (?) beside a script/group name: tooltip = note, click = edit
-│   │   ├── ScriptCard.java ........... One script: title+status dot, path, commands, RUN/EDIT/DELETE
-│   │   └── OutputPanel.java .......... Right 60%: TabPane, one console tab per run + stdin field
+│   │   ├── ScriptListPanel.java ...... Left: search + Add, groups of rows, "N running", settings, help
+│   │   ├── ScriptRow.java ............ One script in the list: mark, name, commands or result, ▷ / □
+│   │   ├── StateMark.java ............ The state as a shape (pearl, ring, check, cross, square)
+│   │   ├── NoteBadge.java ............ The small page beside a group's name: tooltip = note, click = edit
+│   │   ├── ScriptPanel.java .......... Right: the selected script - title, actions, note, steps, output,
+│   │   │                              answer field; or the welcome text
+│   │   ├── CommandSteps.java ......... The commands as a row of chambers: done, running, failed, to come
+│   │   ├── ConsoleView.java .......... The output: virtualized, selectable, links, keeps the reading place
+│   │   ├── ShellImprint.java ......... The shell's outline where there is nothing to read yet
+│   │   └── Icons.java ................ SVG icons, colored by CSS
 │   └── dialogs/
-│       ├── ScriptDialog.java ......... Static add/edit form (name, path + Browse, group combo,
-│       │                              commands textarea); validates and disables OK until valid
-│       ├── DeleteConfirmDialog.java .. Static confirm alert + "already running" warning
-│       ├── SettingsDialog.java ....... Edits AppSettings; pushes live previews through a callback
+│       ├── Dialogs.java .............. setUp() for every dialog + message() / confirm()
+│       ├── DialogButtons.java ........ Translated buttons
+│       ├── ScriptDialog.java ......... Add/edit form; the button is off until the form is valid
 │       ├── NoteDialog.java ........... Edit one note (script or group); blank = remove
-│       ├── HelpDialog.java ........... Tabs: Getting started / Shortcuts / Tips & limits / About
-│       └── DialogButtons.java ........ Translated OK/Cancel/Close + messageBox() for plain alerts
+│       ├── SettingsDialog.java ....... Edits AppSettings; pushes live previews through a callback
+│       └── HelpDialog.java ........... Tabs: Getting started / Shortcuts / Tips & limits / About
 └── util/
-    ├── Constants.java ................ File paths, buffer/timeout numbers, window size, UI strings, emoji
-    ├── StyleManager.java ............. Style-class-name constants (by role, not hue) + button/label
-    │                                  factories + the shared app/theme stylesheet list every
-    │                                  scene and dialog binds to — colors live in CSS, not here
+    ├── AppPaths.java ................. Chooses the data folder (override, portable, per user)
+    ├── Constants.java ................ File paths, buffer/timeout numbers, sizes
+    ├── RunText.java .................. A run's state and duration in words
+    ├── StyleManager.java ............. The shared app/theme stylesheet list every scene and dialog
+    │                                  binds to — colors live in CSS, not here
     ├── Theme.java .................... Built-in themes → palette stylesheet under styles/themes/
     ├── AppInfo.java .................. Version, read from Maven-filtered /eashell.properties
     ├── HelpContent.java .............. Which sections/shortcuts HelpDialog shows (text: help.* keys)
     ├── I18n.java ..................... t(key[, args]) over i18n/messages*.properties (UTF-8)
     ├── Language.java ................. Supported UI languages (code + native name)
     ├── SingleInstanceLock.java ....... FileChannel.tryLock() on a lock file under the data dir
-    ├── UI.md .......................... (UA) Visual map of the widget tree — design reference
+    ├── UI.md .......................... (UA) Widget tree as it was before v2.5.0 — historical
     └── style_guide/ ................... (UA) Palette / styling notes — pre-CSS-migration, historical
 ```
 
@@ -146,144 +153,135 @@ graph TD
     App --> SingleInstanceLock
     MainWindow --> ScriptRepository
     MainWindow --> ProcessRunner
-    MainWindow --> TopBar
+    MainWindow --> ScriptRun
     MainWindow --> ScriptListPanel
-    MainWindow --> OutputPanel
-    MainWindow --> ScriptDialog
-    MainWindow --> DeleteConfirmDialog
-    ScriptListPanel --> ScriptCard
-    OutputPanel --> ProcessRunner
+    MainWindow --> ScriptPanel
+    MainWindow --> dialogs[Dialogs, ScriptDialog, SettingsDialog, ...]
+    ScriptListPanel --> ScriptRow
+    ScriptListPanel --> NoteBadge
+    ScriptRow --> StateMark
+    ScriptPanel --> CommandSteps
+    ScriptPanel --> ConsoleView
+    ScriptRow --> ScriptRun
+    ScriptPanel --> ScriptRun
+    ProcessRunner --> ScriptRun
+    ScriptRun --> ConsoleBuffer
     ScriptRepository --> ScriptEntry
     ProcessRunner --> ScriptEntry
-    ScriptCard --> ScriptEntry
-    MainWindow --> Constants
-    ProcessRunner --> Constants
-    TopBar --> StyleManager
-    ScriptCard --> StyleManager
-    OutputPanel --> StyleManager
-    ScriptListPanel --> StyleManager
-    ScriptDialog --> StyleManager
 ```
 
 Two properties are worth calling out because they constrain every future change:
 
 1. **`MainWindow` is the only mediator.** Child components never talk to each other or to the
-   repository; they receive `Consumer`/`Runnable`/`Supplier` callbacks in their constructors. This
-   keeps components testable in principle, but concentrates all coordination logic in one class.
-2. **`ProcessRunner` reaches *into* the UI.** It holds a `TextArea` and a `Tab` and calls
-   `Platform.runLater` itself. The service layer is therefore not headless and cannot be
-   unit-tested without a JavaFX toolkit. This is still the single largest structural coupling in the
-   codebase — unchanged by adding the `onStatusChange` callback and `sendInput()`, both of which live
-   alongside the same coupling rather than removing it. See [`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 14.
+   repository; `ScriptListPanel` and `ScriptPanel` each get an `Actions` interface that `MainWindow`
+   implements. All coordination logic is in one class, on purpose.
+2. **`ScriptRun` is the boundary between processes and widgets** (v2.5.0). `ProcessRunner` knows no
+   widget: it reports into a `ScriptRun`, and the UI reads from it. It still uses
+   `Platform.runLater` for the hop, so its tests start the JavaFX toolkit, but they need no window.
 
 ---
 
 ## 5. Runtime & threading model
 
-Three kinds of threads are live at any moment:
-
 | Thread | Created by | Purpose |
 | --- | --- | --- |
-| JavaFX Application Thread | JavaFX | All widget mutation. Every cross-thread update funnels through `Platform.runLater`. |
-| Runner threads | `Executors.newFixedThreadPool(8)` in `MainWindow` (daemon) | One per running script; executes `ProcessRunner.run()` — the sequential command loop, blocking on `process.waitFor()`. Bounded so running a whole group can't spawn unlimited threads/processes/tabs at once; excess submissions just queue. |
-| Reader threads | `new Thread(this::readProcessOutput)` in `ProcessRunner` (daemon) | One per *command*; drains the merged stdout+stderr stream. |
-| Stop threads | `new Thread(() -> destroyAndWait(...))` in `ProcessRunner.stop()` (daemon) | One per `stop()` call; every caller (STOP button, tab close, STOP ALL, window close) is on the FX thread, and destroying a stubborn process can block up to `PROCESS_STOP_TIMEOUT_SECONDS` - this thread exists so `stop()` itself returns immediately instead of freezing the UI. |
-| (no status poller) | — | Since v2.2.0 "Running: N" is a binding to `MainWindow.runningCount`, re-synced on the FX thread after every `runningProcesses` mutation — no thread, no timer (item 19). Still counts scripts merely *queued* behind the bounded pool, not just actively executing ones — item 26. |
+| JavaFX Application Thread | JavaFX | All widgets and every `ScriptRun`. Every cross-thread update funnels through `Platform.runLater`. |
+| Runner threads | `Executors.newFixedThreadPool(8)` in `MainWindow` (daemon) | One per running script; executes `ProcessRunner.run()` — the sequential command loop, blocking on `process.waitFor()`. Bounded so running a whole group can't spawn unlimited threads and processes at once; the rest wait (`RunState.WAITING`). |
+| Reader threads | `ProcessRunner.execute` (daemon) | One per *command*; drains that process's merged stdout+stderr stream. |
+| Stop threads | `ProcessRunner.stop()` (**not** daemon) | One per `stop()` call. Every caller is on the FX thread, and a stubborn process can take up to `PROCESS_STOP_TIMEOUT_SECONDS`. Not a daemon, so that after the window is closed the JVM waits for it: the processes have to be gone first. |
+| Project watcher | `ProjectFileWatcher` (daemon) | Waits for changes of linked `eashell.json` files (§7b). |
 
-Shared state:
+State:
 
-- `MainWindow.runningProcesses : ConcurrentHashMap<String, ProcessRunner>` — keyed by **script id**
-  (`ScriptEntry.getId()`), not name. This map is the source of truth for "is this script running" and
-  for the TopBar counter.
-- `ProcessRunner.running : volatile boolean` — cooperative cancellation flag read by both the runner
-  loop and the reader loop.
-- `ProcessRunner.outputBuffer : StringBuilder` guarded by `synchronized (outputBuffer)`. Also tracks
-  `pendingLineLength`/`currentLineStartInBuffer`/`discardPendingAreaLine` to collapse `\r`-driven
-  progress-bar output into a single updating line (§8).
+- `MainWindow.runs : Map<String, ScriptRun>` — keyed by **script id** (`ScriptEntry.getId()`), not
+  name; FX thread only. It holds each script's *latest* run, finished ones included, so their output
+  stays readable. `ScriptRun.isActive()` (waiting, running or stopping) is the source of truth for
+  "is this script running".
+- `ScriptRun` keeps the state, one step per command (when it started and ended, its exit code or why
+  it could not start) and the `ConsoleBuffer`. Each change raises `revisionProperty()`.
+- Each report carries its `ProcessRunner`; a `ScriptRun` ignores reports from any but the current
+  one. A script stopped while waiting still gets its turn in the pool later, and may have been
+  started again by then.
+- `ProcessRunner.running : volatile boolean` — the cooperative cancellation flag.
 
-### Output back-pressure
+### Output
 
-Raw process output is never pushed straight to the UI. `readProcessOutput` reads into an 8 KB
-`char[]` (`Constants.READER_BUFFER_SIZE`) and appends to `outputBuffer`. A flush to the UI happens
-when **either** ≥100 ms elapsed since the last flush (`UI_UPDATE_INTERVAL_MS`) **or** the buffer
-exceeds 4 KB (`FLUSH_THRESHOLD`). On flush, the accumulated text is appended to the `TextArea` on the
-FX thread and the area is truncated to the last 10 000 characters (`MAX_BUFFER_SIZE`), then scrolled
-to the bottom. `Constants.java` is authoritative for these numbers; the README now matches it.
+Raw process output is never pushed straight to the UI. The reader thread appends it to
+`ProcessRunner.pending` (at most `MAX_PENDING_OUTPUT` characters), and the first character schedules
+a hand-over `UI_UPDATE_INTERVAL_MS` later. Scheduling on the first character, not on the next chunk,
+is what makes a prompt without a newline appear. Before "command finished" is reported, whatever is
+still pending is handed over first, so the last lines never get lost or arrive late.
+
+`ConsoleBuffer` turns the text into lines: `\r` rewrites the current line, tabs become spaces, a
+very long line is split, and only the last `MAX_CONSOLE_LINES` lines are kept. `ConsoleView` shows
+them in a `ListView`, so the cost of a flood doesn't depend on how much there is. While the last
+line is visible it follows the output; once you scroll up it holds the place, even when old lines
+fall out of a full buffer, until you return to the end.
 
 ### Sequence — running a script
 
 ```mermaid
 sequenceDiagram
     actor U as User
-    participant Card as ScriptCard
+    participant UI as ScriptRow / ScriptPanel
     participant MW as MainWindow
-    participant OP as OutputPanel
-    participant PR as ProcessRunner
+    participant SR as ScriptRun
     participant EX as ExecutorService
+    participant PR as ProcessRunner
     participant OS as OS process
 
-    U->>Card: click ▶ RUN
-    Card->>MW: onRun.accept(entry)
-    MW->>MW: runningProcesses.containsKey(entry.getId())?
-    alt already running or queued
-        MW-->>U: DeleteConfirmDialog.showAlreadyRunning()
-    else free
-        MW->>PR: new ProcessRunner(entry, null, null, this::updateScriptStatus)
-        MW->>OP: createOutputTab(entry, runner, onStatusChange)
-        OP-->>MW: Tab (userData = runner)
-        MW->>OP: getOutputAreaFromTab(tab)
-        MW->>PR: setOutputArea(...) / setTab(...)
-        MW->>MW: runningProcesses.put(entry.getId(), runner)
-        MW->>MW: scriptListPanel.updateScriptQueuedStatus(entry.getId())   %% ⚫ → 🟡
-        MW->>EX: submit(runner)
-        Note over EX,PR: run() may not start immediately - the pool is bounded to 8
-        EX->>PR: run()
-        PR->>MW: onStatusChange.accept(entry.getId(), true)   %% 🟡 → 🟢, first action in run()
-        loop for each command
-            PR->>OS: ProcessBuilder.start() (powershell.exe -Command / sh -c), NO_COLOR/TERM set
-            PR->>PR: reader thread → buffer (\r-collapse) → Platform.runLater → TextArea
-            OS-->>PR: exit code
-        end
-        PR->>PR: if (running) tab.setText(name + "✓")
-        PR->>MW: onStatusChange.accept(entry.getId(), false)   %% via finally block
+    U->>UI: ▷ / F5 / double-click
+    UI->>MW: toggle(entry)
+    MW->>SR: prepare(entry)   %% WAITING; the old output is cleared
+    MW->>EX: submit(runner)
+    Note over EX,PR: may have to wait - the pool is bounded to 8
+    EX->>PR: run()
+    loop for each command
+        PR->>SR: stepStarted   %% RUNNING
+        PR->>OS: ProcessBuilder.start()
+        OS-->>PR: output (reader thread)
+        PR->>SR: output, at most every 50 ms
+        OS-->>PR: exit code
+        PR->>SR: stepFinished(exit code)
     end
+    PR->>SR: finish(SUCCEEDED / FAILED / STOPPED)
+    SR-->>UI: revisionProperty changes → repaint
 ```
 
-Unlike the pre-2.0 version, the finally block always calls `onStatusChange`, on every exit path
-(success, error, or `stop()`) — see [`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 1 for what this
-replaced. The queued→running split (item 26) and the `if (running)` guard on the success title
-(item 27) were both added in v2.0.1, fixing regressions the bounded pool and `stop()` introduced.
+A command that exits with a code other than 0 makes the run `FAILED`, but the commands after it still
+run, as before v2.5.0. One that can't be started at all (the folder is gone) ends the run.
 
 ### Sequence — stopping
 
 ```mermaid
 sequenceDiagram
-    participant Trigger as STOP / tab close / STOP ALL (FX thread)
+    participant Trigger as Stop / Restart / Delete / Stop all / window close (FX thread)
     participant PR as ProcessRunner.stop()
-    participant ST as stop thread (daemon)
-    participant P as Process
-    participant D as Descendant processes
+    participant ST as stop thread
+    participant P as The shell
+    participant D as Its descendants
 
     Trigger->>PR: stop()
     PR->>PR: running = false
-    PR->>ST: new Thread(() -> destroyAndWait(process)).start()
-    PR-->>Trigger: returns immediately - FX thread never blocks
-    ST->>D: process.descendants().forEach(destroy)
-    ST->>P: destroy()            %% SIGTERM / TerminateProcess on the shell
-    alt not dead within PROCESS_STOP_TIMEOUT_SECONDS (2s)
-        ST->>D: process.descendants().forEach(destroyForcibly)
-        ST->>P: destroyForcibly()
+    PR->>ST: start destroyAndWait(process)
+    PR-->>Trigger: returns immediately
+    ST->>P: destroy()
+    ST->>D: destroy()
+    ST->>P: waitFor(2 s), else destroyForcibly()
+    loop until nobody new is found
+        ST->>D: descendants that appeared meanwhile: destroy()
     end
-    ST->>ST: append ">>> Process terminated by user." + flush
-    ST->>ST: Platform.runLater(() -> tab.setText(name + "⏹"))
+    ST->>D: whoever is still alive: destroyForcibly()
 ```
 
-`stop()` walks `process.descendants()` before killing the parent, both on the graceful path and the
-forcible-kill fallback, so children (`node`, `yt-dlp.exe`, dev servers, …) no longer survive STOP —
-see [`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 2. The destroy-and-wait sequence itself moved onto a
-dedicated daemon thread in v2.0.1 (item 24): every caller of `stop()` is on the FX thread, and
-waiting up to `PROCESS_STOP_TIMEOUT_SECONDS` per script - times up to 8 concurrent scripts on STOP
-ALL - was freezing the window for several seconds.
+Two details are deliberate ([`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 39). The shell goes **first**:
+with its child killed first, a shell carries on with the next program of the line. And the
+descendants are listed **again** once the shell is dead: listing takes a while, and the shell may
+have started one more program in between.
+
+**Restart** is a stop, and a start from `MainWindow` once the run has ended; only then is the dev
+server's port free again. **Delete** of a running script stops it first. **Closing the window** stops
+everything.
 
 ---
 
@@ -304,10 +302,10 @@ adopts a stray file from wherever it was launched.
 [
   {
     "id": "6f1e2b2a-...-uuid",
-    "name": "Kiroku-rule34",
-    "group": null,
-    "workingDir": "S:\\Daedalus\\Kiroku\\kiroku-dl-rule34",
-    "commands": ["node index.js"]
+    "name": "API server",
+    "group": "Shop App",
+    "workingDir": "C:\\Projects\\shop-app\\server",
+    "commands": ["npm run dev"]
   }
 ]
 ```
@@ -327,28 +325,32 @@ Repository semantics (`ScriptRepository.java`):
   caller carries the id forward (see `CLAUDE.md` rule 2).
 - `loadEntries` catches both `IOException` and `JsonSyntaxException`. On the latter, the corrupt file
   is renamed to `eashell_data.json.corrupt-<timestamp>`, the in-memory list resets to empty, and
-  `wasDataFileCorrupt()`/`getCorruptDataFileBackupPath()` let `MainWindow` show an explanatory `Alert`
+  `wasDataFileCorrupt()`/`getCorruptDataFileBackupPath()` let `MainWindow` show an explanatory message
   — the window still appears, nothing is silently discarded.
 - Entries loaded without an `id` (data saved before ids existed) are backfilled with a fresh UUID and
   immediately persisted, so identity doesn't drift across relaunches.
 
-Because `id` — not `name` — is the identity used by `equals`, by `scriptCards`, and by
-`runningProcesses`, **duplicate script names are fine**; groups make that a normal occurrence.
+Because `id` — not `name` — is the identity used by `equals`, by the list's rows, and by
+`MainWindow.runs`, **duplicate script names are fine**; groups make that a normal occurrence.
 
 ---
 
 ## 7. UI layer & styling system
 
-Layout is a `BorderPane`: `TopBar` at the top, a `SplitPane` in the centre with the divider at 0.4.
-Window default 1400×800. Full widget-tree drawings live in
-[`../src/main/java/com/eashell/util/UI.md`](../src/main/java/com/eashell/util/UI.md) (Ukrainian, and
-predates the CSS migration below — the widget tree is still accurate, the styling mechanics it
-describes are not).
+A `SplitPane`: `ScriptListPanel` on the left, `ScriptPanel` on the right. The list is the navigation;
+the right side always shows the selected script. The list keeps its width when the window is resized.
+Window default 1400×800, at least 760×480. Each component's doc comment draws its widget tree
+([`UI.md`](../src/main/java/com/eashell/util/UI.md) shows the window before v2.5.0).
+
+**What the look means.** Mother-of-pearl marks only what is alive: the running command, its mark in
+the list, and the button that starts one. Coral marks only failure and deletion. Each state also has
+its own *shape* (`StateMark`), so none depends on color. The light moving over the running command is
+drawn at `SHIMMER_FPS`, stops while the window is minimized, and can be turned off in Settings.
 
 Styling is a real stylesheet: **`src/main/resources/styles/app.css`**. Colors are custom properties
-on `.root` (e.g. `-accent-danger`), referenced by every rule that needs them — a color exists in
-exactly one place, and since v2.2.0 no rule contains a color literal at all (shadows and glows are
-properties too, with their alpha baked in).
+on `.root` (e.g. `-fail`; the roles are listed at the top of the file), referenced by every rule that needs them — a color exists in
+exactly one place, and since v2.2.0 no rule contains a color literal (shadows are properties too, with their
+alpha baked in). The theme pictures in Settings are the exception: each has to show its own palette.
 
 **Themes (v2.2.0).** The `.root` block in `app.css` *is* the default Amethyst palette.
 Each other `Theme` enum value points at `styles/themes/<name>.css`, which contains only a `.root`
@@ -361,23 +363,16 @@ adding a rule = take every color from a property, or it won't follow the theme.
 
 Console font size can't be a CSS variable (JavaFX looked-up values are colors only), so
 `MainWindow` puts a `console-font-<n>` class on the scene root and `app.css` has one
-`.console-font-<n> .output-area` rule per size in `Constants.CONSOLE_FONT_SIZES` — a test checks
+`.console-font-<n>` rule per size in `Constants.CONSOLE_FONT_SIZES` — a test checks
 the two stay in sync. Components apply a look with
 `node.getStyleClass().add("some-class")`; hover and focus states are real `:hover`/`:focused` CSS
 rules, which only override the specific properties they declare (unlike the old JS-based
 `setOnMouseEntered`/`Exited` approach, which replaced the entire inline style string and could
 silently wipe any other style set on the node).
 
-**Dialogs own their own `Scene`** and do not inherit the main window's stylesheet automatically —
-`ScriptDialog`, `SettingsDialog` and `HelpDialog` call `StyleManager.attachStylesheets(dialogPane)`,
-and separately style their `header-panel` and the built-in
-OK/Cancel buttons (scoped to `.app-dialog` specifically, so plain `Alert` dialogs like
-`DeleteConfirmDialog` keep their untouched default look).
-
-`StyleManager.java` now only holds style-class-name constants — named by role
-(`BTN_PRIMARY`/`BTN_ACCENT`/`BTN_NEUTRAL`/`BTN_DANGER`), not by the hue they happened to render as —
-plus the button and label factory methods (`createSmallButton`, `createStyledButton`, `createLabel`)
-and the status-indicator helpers (`setRunningStatus`/`setStoppedStatus`).
+**Dialogs own their own `Scene`** and do not inherit the main window's stylesheet automatically, so
+each one goes through `Dialogs.setUp(...)`: it attaches the shared stylesheet list and styles the
+buttons. `Dialogs.message(...)` and `Dialogs.confirm(...)` replace JavaFX's `Alert`.
 
 Design intent and the *original* palette rationale are documented in
 [`../src/main/java/com/eashell/util/style_guide/`](../src/main/java/com/eashell/util/style_guide/) —
@@ -388,7 +383,7 @@ useful for the "why this color" story, not for how styling is wired today.
 Every user-visible string is a key in `src/main/resources/i18n/messages.properties` (English, the
 base bundle) with a translation per language in `messages_<code>.properties` (`_uk` today).
 `I18n.t("key")` returns the text; `I18n.t("key", args...)` runs it through `MessageFormat`.
-Brand text (`EA Shell`, `⚡ Shell`) and status emoji stay in `Constants`.
+The brand (`EA Shell`) stays in `Constants`.
 
 - **Loaded with `ResourceBundle.Control.getNoFallbackControl`.** English *is* the base bundle (there
   is no `messages_en`), so the default control would fall back to the JVM locale's bundle first —
@@ -416,32 +411,31 @@ reloads whenever the file changes. The intended writer is an AI agent working on
   added to `ScriptRepository`; `ScriptEntry.linkedSource` is `transient`, so they can't leak into
   `eashell_data.json` either.
 - **Identity.** `ProjectFile.idFor(file, name)` = name-based UUID of (lower-cased path, name), so a
-  reload yields the same ids and a running linked script stays attached to its card (rule 2).
+  reload yields the same ids and a running linked script stays attached to its row (rule 2).
 - **Live reload.** `ProjectFileWatcher` (own daemon thread, no JavaFX) watches each linked file's
   folder for CREATE/MODIFY/DELETE — CREATE matters because many writers save via temp-file +
   rename. `MainWindow.onProjectFileChanged` hops to the FX thread and debounces per file
   (`PROJECT_RELOAD_DEBOUNCE_MS`), then `reloadProject` re-parses and calls `refreshScriptList()`.
 - **Failure handling.** One bad script entry → skipped, listed as a problem above the group. An
   unreadable / non-JSON file (`fatal`) → the previous good scripts stay with the error shown.
-- **Safety.** Linking is an explicit user action (`🔗 LINK PROJECT` / Ctrl+L); nothing is linked
-  or run automatically. Cards of linked scripts have only RUN.
+- **Safety.** Linking is an explicit user action (Add → Link a project / Ctrl+L); nothing is linked
+  or run automatically. Linked scripts can be run but not edited.
 - `ScriptListPanel` remembers collapsed groups for the session, since live reloads rebuild the
   list often (still not persisted across restarts — §9).
 
 ### 7c. Notes (v2.4.0)
 
-A note is free text shown behind a small (?) `NoteBadge` beside a script's or a group's name
-(tooltip on hover, editor on click). Without a note the badge is invisible until its card / group
-header is hovered (`.note-badge.note-empty` in `app.css`) — no clutter, still one click away.
+A note is free text. A script's note stands above its output; a group's is behind a `NoteBadge`, the
+small page beside its name (tooltip on hover, editor on click). Without a note the badge is invisible
+until the group header is hovered (`.note-empty` in `app.css`).
 
 - **Script notes:** `ScriptEntry.note`, saved in `eashell_data.json` with the script; editable from
-  the badge (`MainWindow.handleEditScriptNote`, via `ScriptEntry.copy()` to keep the id) or the
-  EDIT dialog.
+  the script's menu (via `ScriptEntry.copy()` to keep the id) or the edit dialog.
 - **User group notes:** `group_notes.json`, `Map<groupName, note>` (Ungrouped = key `""`), in
   `GroupNotesRepository`. A separate file because a group has no object of its own and
   `eashell_data.json` is a bare array older versions must still read.
-- **Linked projects:** top-level `note` and per-script `note` in `eashell.json`; read-only, and no
-  badge is shown without one.
+- **Linked projects:** top-level `note` and per-script `note` in `eashell.json`; read-only, and
+  nothing is shown without one.
 - `ScriptListPanel` now groups by the stored group key (not the translated "Ungrouped" label), so
   notes and collapse state are language-independent.
 
@@ -453,15 +447,19 @@ header is hovered (`.note-badge.note-empty` in `app.css`) — no clutter, still 
 
 | Platform | Invocation |
 | --- | --- |
-| Windows | `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; <cmd>` via `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command` |
+| Windows | `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command` with a fixed script that sets UTF-8 and runs the command from the `EASHELL_COMMAND` variable (item 34) |
 | Other | `sh -c <cmd>` |
 
-`pb.redirectErrorStream(true)` merges stderr into stdout, so the console tab shows one interleaved
-stream and error text is not visually distinguishable (deliberately deferred — see
-[`ROADMAP.md`](ROADMAP.md) §5.4).
+`pb.redirectErrorStream(true)` merges stderr into stdout, so the output is one interleaved
+stream. `ConsoleLine` colors a line that *looks* like an error or a warning; which stream it came
+from isn't known ([`ROADMAP.md`](ROADMAP.md) §5.4).
 
 Implications to keep in mind:
 
+- **The exit code decides success.** PowerShell itself would report 0 or 1 at best, so
+  `EXIT_WITH_CODE` follows the user's command inside the script block, on a line of its own, where
+  `$?` still describes that command. With `2>&1` Windows PowerShell 5.1 turns `$?` false for anything
+  a program writes to stderr; that case is recognized and isn't a failure (item 35).
 - `-ExecutionPolicy Bypass` is intentional (the app exists to run arbitrary user commands) but means
   EAShell will happily execute anything in `eashell_data.json`. That file is user-owned and
   git-ignored; treat it as trusted input only.
@@ -471,11 +469,12 @@ Implications to keep in mind:
 - `pb.environment().put("NO_COLOR", "1")` / `"TERM", "dumb"` are set before every command, so
   well-behaved CLI tools don't emit ANSI escapes in the first place.
 - **stdin now works.** `ProcessRunner` opens a `BufferedWriter` on the process's output stream per
-  command and exposes `sendInput(line)`, wired to a `TextField` under each console's output area.
+  command and exposes `sendInput(line)`, wired to the answer field under the output.
   Not every program reads stdin (full-screen TUIs, `pause`), and PowerShell's `-Command` invocation
   can swallow the pipe in some cases — see [`ROADMAP.md`](ROADMAP.md) §2 for the known limitations.
 - The working directory is passed to `ProcessBuilder.directory(new File(...))` without an existence
-  check; a missing directory surfaces as an `IOException` in the `catch` block as `>>> ERROR: ...`.
+  check; a missing directory surfaces as an `IOException`: the step says it could not start, with the
+  reason in the output.
   (`ScriptDialog` does check `Files.isDirectory(...)` before letting you save a *new* entry, but an
   existing entry's directory could still disappear later.)
 
@@ -485,28 +484,16 @@ Implications to keep in mind:
 
 These are architectural facts, not style opinions — they change how the app behaves. Fixes and
 priorities are in [`IMPROVEMENTS.md`](IMPROVEMENTS.md); this list only covers what's still open as of
-v2.0.1 (the v2.0.0 verification pass found four real regressions here - `\r` handling, `stop()`
-blocking the FX thread, the run registry's queued/running conflation, and a stopped run reporting
-success - all fixed in v2.0.1; see `IMPROVEMENTS.md` items 23, 24, 26, 27).
+v2.5.0.
 
-1. **The `process` field is reassigned per command** while the previous reader thread may still hold
-   a reference, joined with only a 1 s timeout. A slow-draining reader can observe the next command's
-   process — item 10.
-2. **`getOutputAreaFromTab` indexes children positionally** (`get(0)`), so any change to the tab's
-   VBox child order (`[outputArea, stdin field, controlBox]`) silently breaks output routing — item 12.
-3. **Cleanup only runs from the window's close button**, not from `Platform.exit()` or an OS-level
+1. **Cleanup only runs from the window's close button**, not from `Platform.exit()` or an OS-level
    shutdown — item 13.
-4. **`ProcessRunner` is still coupled to JavaFX widgets** (`TextArea`, `Tab`, direct
-   `Platform.runLater` calls), so the service layer isn't unit-testable without a JavaFX toolkit —
-   item 14.
-5. ~~`TopBar` polls once a second forever~~ — fixed in v2.2.0 (item 19).
-6. **Script-group expand/collapse state isn't persisted.** `ScriptListPanel.refresh()` rebuilds every
-   `TitledPane` expanded, so adding/editing/deleting any script re-expands every group. Deliberately
-   deferred to [`ROADMAP.md`](ROADMAP.md) §6 (window-geometry persistence), not a defect in the
-   groups feature itself.
-7. **"Running: N" still counts queued scripts**, not just actively-executing ones. The queued/running
-   *card* indicator was split in v2.0.1 (🟡 vs 🟢, item 26), but the counter still reads
-   `runningProcesses.size()`, and a queued runner is already in that map. Known, not fixed.
+2. **A few programs exit with a code other than 0 on success** (`robocopy`) and are shown as failed.
+   The user can append `; exit 0`.
+3. **Collapsed groups aren't remembered across restarts**, only for the session
+   ([`ROADMAP.md`](ROADMAP.md) §6).
+4. **Starting a script with the triangle in its row doesn't select it**, so the right side keeps
+   showing the script you were looking at.
 
 ---
 
@@ -517,32 +504,26 @@ Concrete designs for planned features — and the list of things deliberately no
 
 | You want to… | Touch |
 | --- | --- |
-| Add a field to a script (env vars, shell choice, autostart) | `ScriptEntry` → `ScriptDialog` form + `extractScriptEntry` → `ScriptCard` render → `ProcessRunner` use. JSON is additive-safe: unknown/missing fields deserialise to `null`, as `group` and (historically) `id` already demonstrate. |
-| Change how commands run | `ProcessRunner.run()` only. Keep the `running` flag checks between commands. |
-| Add a toolbar action | `TopBar` constructor takes callbacks; add a `Runnable` parameter and wire the handler in `MainWindow.show()`. |
-| Add per-script UI (search, filter, reorder) | `ScriptListPanel.refresh()` is the single render path; it is called after every mutation, and now groups entries before rendering. |
+| Add a field to a script (env vars, shell choice, autostart) | `ScriptEntry` → `ScriptDialog` form + `extractScriptEntry` → `ScriptPanel` render → `ProcessRunner` use. JSON is additive-safe: unknown/missing fields deserialise to `null`, as `group` and (historically) `id` already demonstrate. |
+| Change how commands run | `ProcessRunner.execute()` only. Keep the `running` checks in `run()` and after `pb.start()`. |
+| Add an action | A method in `ScriptListPanel.Actions` or `ScriptPanel.Actions`, implemented in `MainWindow`; its key in `MainWindow`, its line in `HelpContent`. |
+| Change the list (sorting, another filter) | `ScriptListPanel.rebuild()` is the single render path, used after every mutation; a run's progress only updates its row. |
 | Change persistence (multiple profiles, SQLite) | `ScriptRepository` is fully encapsulated — `MainWindow` only calls `getAll/add/update/remove`. The `(dataFile, legacyDataFile)` constructor already demonstrates injecting a different location. |
-| Restyle | `src/main/resources/styles/app.css` only. Add a custom property to `.root` for a new color, a class for a new look; only touch `StyleManager.java` if a *new* style-class-name constant is needed. |
-| Make the service layer testable | Replace `TextArea`/`Tab` in `ProcessRunner` with a `Consumer<String>` sink and a status callback. This is the prerequisite for any meaningful `ProcessRunner` unit test — item 14. |
+| Restyle | `src/main/resources/styles/app.css` only. Add a custom property to `.root` for a new color, a class for a new look. |
 
 ---
 
 ## 11. Testing status
 
-`ScriptEntryTest` (7 tests) and `ScriptRepositoryTest` (6 tests) cover equality/id semantics, Gson
-round-tripping (including the `group` field and missing-field defaults), and the repository's
-round-trip/missing-file/corrupt-file/legacy-migration behavior, using the package-private
-`(dataFile, legacyDataFile)` constructor with `@TempDir`. `AppTest` is still the original placeholder.
-`ProcessRunner` remains untestable without a JavaFX toolkit, for the reason given in §4 — item 14 is
-the prerequisite.
+70 tests, run by `mvn test`, `package.ps1` and CI:
 
-Last verified at v2.0.0: `mvn -B clean test` → BUILD SUCCESS, 14/14 tests; `mvn -B clean package` and
-a full `jpackage` app-image build both succeed, and the app-image runs with no system Java present.
-The cost of item 14 is visible here: the `\r` defect (item 23) sat in exactly the code that has no
-test, and was only caught by replaying the algorithm outside the app - a `ProcessRunner` unit test
-would have caught it before it shipped.
+- `model/` — identity, JSON round-trips, files from older versions, missing and corrupt files,
+  `eashell.json` parsing. Repositories take explicit file paths, so tests use `@TempDir`.
+- `ConsoleBufferTest` — lines, `\r`, CRLF split between chunks, tabs, limits.
+- `ScriptRunTest` — real commands through `ProcessRunner`: exit codes, `2>&1`, a prompt without a
+  newline, answers, stopping without leftovers. It starts the JavaFX toolkit and is skipped where
+  there is none.
+- `I18nTest`, `AppPathsTest`, `ProjectFileWatcherTest`.
 
-v2.0.1 fixed items 23-32 (all manually verified against the running app: clean `\r` progress output,
-STOP ALL no longer freezing the window, group re-run not stacking dialogs, STOP not reporting
-"success", empty-commands validation) and re-ran the full test suite and a clean package build with
-no regressions.
+Not covered: the widgets. After changing them, run the app against invented data
+(`-Deashell.data.dir=<temp dir>`) and check by hand.

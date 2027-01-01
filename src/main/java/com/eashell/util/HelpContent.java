@@ -1,6 +1,10 @@
 package com.eashell.util;
 
+import com.eashell.service.RunState;
+
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Structure of the Help dialog: which sections and shortcuts appear, in what order. The text
@@ -23,22 +27,35 @@ public final class HelpContent {
                 section("help.start.create"),
                 section("help.start.run"),
                 section("help.start.watch"),
-                section("help.start.stop"),
-                new Section(I18n.t("help.start.status.title"), I18n.t("help.start.status.text",
-                        Constants.STATUS_STOPPED, Constants.STATUS_QUEUED, Constants.MAX_CONCURRENT_SCRIPTS,
-                        Constants.STATUS_RUNNING, Constants.STATUS_SUCCESS, Constants.STATUS_ERROR,
-                        Constants.STATUS_TERMINATED))
+                section("help.start.stop")
         );
     }
 
-    // Keep in sync with MainWindow.registerShortcuts().
+    /** What the marks in the list mean. */
+    public static Map<RunState, String> marks() {
+        Map<RunState, String> marks = new LinkedHashMap<>();
+        marks.put(RunState.RUNNING, I18n.t("help.mark.running"));
+        marks.put(RunState.WAITING, I18n.t("help.mark.waiting", String.valueOf(Constants.MAX_CONCURRENT_SCRIPTS)));
+        marks.put(RunState.SUCCEEDED, I18n.t("help.mark.succeeded"));
+        marks.put(RunState.FAILED, I18n.t("help.mark.failed"));
+        marks.put(RunState.STOPPED, I18n.t("help.mark.stopped"));
+        return marks;
+    }
+
+    // Keep in sync with MainWindow.registerShortcuts() and ScriptListPanel.
     public static List<Row> shortcuts() {
         return List.of(
+                new Row("F5", I18n.t("help.shortcut.run")),
+                new Row("Shift+F5", I18n.t("help.shortcut.stop")),
+                new Row("Ctrl+F", I18n.t("help.shortcut.find")),
                 new Row("Ctrl+N", I18n.t("help.shortcut.newScript")),
+                new Row("Ctrl+L", I18n.t("help.shortcut.linkProject")),
                 new Row("Ctrl+,", I18n.t("help.shortcut.settings")),
                 new Row("F1", I18n.t("help.shortcut.help")),
-                new Row("Ctrl+L", I18n.t("help.shortcut.linkProject")),
-                new Row(I18n.t("help.key.enter"), I18n.t("help.shortcut.enter"))
+                new Row("Enter", I18n.t("help.shortcut.list")),
+                new Row("F2", I18n.t("help.shortcut.edit")),
+                new Row("Delete", I18n.t("help.shortcut.delete")),
+                new Row("Enter", I18n.t("help.shortcut.enter"))
         );
     }
 
@@ -50,7 +67,7 @@ public final class HelpContent {
                 section("help.tips.interactive"),
                 section("help.tips.colors"),
                 new Section(I18n.t("help.tips.console.title"),
-                        I18n.t("help.tips.console.text", Constants.MAX_BUFFER_SIZE)),
+                        I18n.t("help.tips.console.text", Constants.MAX_CONSOLE_LINES)),
                 section("help.tips.data")
         );
     }

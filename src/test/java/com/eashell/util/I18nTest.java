@@ -112,10 +112,10 @@ class I18nTest {
     void lookupAndFormatting() {
         I18n.setLanguage(Language.UKRAINIAN);
         assertEquals("Налаштування", I18n.t("settings.title"));
-        assertEquals("Запущено: 3", I18n.t("topbar.running", 3));
+        assertEquals("Працює: 3", I18n.t("list.running", 3));
 
         I18n.setLanguage(Language.ENGLISH);
-        assertEquals("Running: 3", I18n.t("topbar.running", 3));
+        assertEquals("3 running", I18n.t("list.running", 3));
         assertEquals("!no.such.key!", I18n.t("no.such.key"));
     }
 

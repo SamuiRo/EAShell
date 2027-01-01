@@ -3,12 +3,20 @@ package com.eashell.ui.dialogs;
 import com.eashell.model.ScriptEntry;
 import com.eashell.util.Constants;
 import com.eashell.util.I18n;
-import com.eashell.util.StyleManager;
-import javafx.geometry.Insets;
+import javafx.application.Platform;
 import javafx.scene.Node;
-import javafx.scene.control.*;
-import javafx.scene.layout.GridPane;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
+import javafx.stage.Window;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -18,217 +26,201 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
+/**
+ * ADD / EDIT SCRIPT
+ *
+ * ┌─ New script ──────────────────────────────┐
+ * │ Name                                      │
+ * │ [                                       ] │
+ * │ Folder                                    │
+ * │ [                              ] [Browse] │
+ * │ Commands                                  │
+ * │ [ one per line                          ] │
+ * │ Group                                     │
+ * │ [ Ungrouped                            ▾] │
+ * │ Note                                      │
+ * │ [                                       ] │
+ * │ Still needed: a name, a folder            │ <- why the button below is off
+ * │                     [Add script] [Cancel] │
+ * └───────────────────────────────────────────┘
+ */
 public class ScriptDialog {
 
-    public static Optional<ScriptEntry> showAddDialog(List<ScriptEntry> existingEntries) {
-        return showDialog(I18n.t("script.add.title"), I18n.t("script.add.header"), null, existingEntries);
+    public static Optional<ScriptEntry> showAddDialog(Window owner, List<ScriptEntry> existingEntries) {
+        return new ScriptDialog(null, existingEntries).show(owner,
+                I18n.t("script.add.title"), I18n.t("script.add.button"));
     }
 
-    public static Optional<ScriptEntry> showEditDialog(ScriptEntry existingEntry, List<ScriptEntry> existingEntries) {
-        return showDialog(I18n.t("script.edit.title"), I18n.t("script.edit.header"), existingEntry, existingEntries);
+    public static Optional<ScriptEntry> showEditDialog(Window owner, ScriptEntry existingEntry,
+                                                       List<ScriptEntry> existingEntries) {
+        return new ScriptDialog(existingEntry, existingEntries).show(owner,
+                I18n.t("script.edit.title"), I18n.t("button.save"));
     }
 
-    private static Optional<ScriptEntry> showDialog(String title, String header, ScriptEntry existingEntry,
-                                                      List<ScriptEntry> existingEntries) {
+    private final ScriptEntry existingEntry; // null = adding
+    private final List<ScriptEntry> existingEntries;
+    private final TextField nameField = new TextField();
+    private final TextField pathField = new TextField();
+    private final ComboBox<String> groupField = new ComboBox<>();
+    private final TextArea commandsArea = new TextArea();
+    private final TextArea noteArea = new TextArea();
+    private final Label problemLabel = new Label();
+
+    private ScriptDialog(ScriptEntry existingEntry, List<ScriptEntry> existingEntries) {
+        this.existingEntry = existingEntry;
+        this.existingEntries = existingEntries;
+    }
+
+    private Optional<ScriptEntry> show(Window owner, String title, String action) {
         Dialog<ScriptEntry> dialog = new Dialog<>();
-        dialog.setTitle(title);
-        dialog.setHeaderText(header);
+        ButtonType save = DialogButtons.action(action);
+        Dialogs.setUp(dialog, owner, title, save, DialogButtons.cancel());
+        dialog.getDialogPane().setContent(createForm(owner));
+        wireValidation(dialog.getDialogPane().lookupButton(save));
+        Platform.runLater(nameField::requestFocus);
 
-        DialogPane dialogPane = dialog.getDialogPane();
-        // A Dialog owns its own Scene, so it never inherits the main window's stylesheet -
-        // it must be attached here too, or the dialog falls back to plain default styling.
-        // attachStylesheets() also brings in the active theme's palette.
-        StyleManager.attachStylesheets(dialogPane);
-        dialogPane.getStyleClass().add("app-dialog");
-        ButtonType okType = DialogButtons.ok(); // translated - see DialogButtons
-        ButtonType cancelType = DialogButtons.cancel();
-        dialogPane.getButtonTypes().addAll(okType, cancelType);
-        // The dialog's built-in OK/Cancel buttons aren't created by StyleManager's factory
-        // methods, so they need their role classes added directly here.
-        dialogPane.lookupButton(okType).getStyleClass().addAll("btn-large", StyleManager.BTN_ACCENT);
-        dialogPane.lookupButton(cancelType).getStyleClass().addAll("btn-large", StyleManager.BTN_NEUTRAL);
-
-        GridPane grid = createFormGrid(dialog, existingEntry, existingEntries);
-        dialogPane.setContent(grid);
-
-        wireValidation(dialogPane.lookupButton(okType), grid, existingEntry, existingEntries);
-
-        dialog.setResultConverter(btn -> {
-            if (btn == okType) {
-                return extractScriptEntry(grid, existingEntry);
-            }
-            return null;
-        });
-
+        dialog.setResultConverter(btn -> btn == save ? extractScriptEntry() : null);
         return dialog.showAndWait();
     }
 
-    /**
-     * Disables OK until the name and path are non-empty, the path is a real directory, the
-     * name isn't already used by another script (renaming a script to its own current name is
-     * fine), and there's at least one non-blank command line - an empty command list saves
-     * fine otherwise and, when run, immediately reports success having done nothing.
-     */
-    private static void wireValidation(Node okButton, GridPane grid, ScriptEntry existingEntry,
-                                        List<ScriptEntry> existingEntries) {
-        FormData data = (FormData) grid.getUserData();
-
-        Runnable validate = () -> {
-            String name = data.nameField.getText().trim();
-            String path = data.pathField.getText().trim();
-
-            boolean pathIsDirectory;
-            try {
-                pathIsDirectory = !path.isEmpty() && Files.isDirectory(Path.of(path));
-            } catch (InvalidPathException e) {
-                pathIsDirectory = false;
-            }
-
-            boolean nameTaken = existingEntries.stream().anyMatch(e ->
-                    e.getName().equals(name) && (existingEntry == null || !e.getId().equals(existingEntry.getId())));
-
-            boolean hasCommand = data.commandsArea.getText().lines().anyMatch(line -> !line.isBlank());
-
-            okButton.setDisable(name.isEmpty() || !pathIsDirectory || nameTaken || !hasCommand);
-        };
-
-        data.nameField.textProperty().addListener((obs, oldVal, newVal) -> validate.run());
-        data.pathField.textProperty().addListener((obs, oldVal, newVal) -> validate.run());
-        data.commandsArea.textProperty().addListener((obs, oldVal, newVal) -> validate.run());
-        validate.run();
-    }
-
-    private static GridPane createFormGrid(Dialog<ScriptEntry> dialog, ScriptEntry existingEntry,
-                                            List<ScriptEntry> existingEntries) {
-        GridPane grid = new GridPane();
-        grid.setHgap(10);
-        grid.setVgap(10);
-        grid.setPadding(new Insets(20));
-
-        // Name field - styled by the .text-field rule in app.css (default style class)
-        TextField nameField = new TextField();
+    private VBox createForm(Window owner) {
         nameField.setPromptText(I18n.t("script.name.prompt"));
-        if (existingEntry != null) {
-            nameField.setText(existingEntry.getName());
-        }
-
-        // Path field
-        TextField pathField = new TextField();
         pathField.setPromptText(I18n.t("script.path.prompt"));
-        if (existingEntry != null) {
-            pathField.setText(existingEntry.getWorkingDir());
-        }
+        commandsArea.setPromptText(I18n.t("script.commands.prompt"));
+        commandsArea.setPrefRowCount(5);
+        commandsArea.getStyleClass().add("code-area");
+        noteArea.setPromptText(I18n.t("note.prompt"));
+        noteArea.setWrapText(true);
+        noteArea.setPrefRowCount(2);
 
-        // Browse button
-        Button browseBtn = StyleManager.createSmallButton(I18n.t("script.browse"), StyleManager.BTN_NEUTRAL);
-        browseBtn.setOnAction(e -> {
-            DirectoryChooser dc = new DirectoryChooser();
-            dc.setTitle(I18n.t("script.browse.title"));
-            File dir = dc.showDialog(dialog.getOwner());
-            if (dir != null) {
-                pathField.setText(dir.getAbsolutePath());
-            }
-        });
+        Button browse = new Button(I18n.t("script.browse"));
+        browse.getStyleClass().add("second-button");
+        browse.setMinWidth(Button.USE_PREF_SIZE);
+        browse.setOnAction(e -> browse(owner));
+        HBox.setHgrow(pathField, Priority.ALWAYS);
+        HBox pathRow = new HBox(8, pathField, browse);
 
-        // Group field - editable combo: pick an existing group or type a new one
-        ComboBox<String> groupField = new ComboBox<>();
+        // Editable: pick an existing group or type a new one.
         groupField.setEditable(true);
+        groupField.setMaxWidth(Double.MAX_VALUE);
         groupField.setPromptText(I18n.t("script.group.prompt"));
-        List<String> distinctGroups = existingEntries.stream()
+        groupField.getItems().addAll(existingEntries.stream()
                 .map(ScriptEntry::getGroup)
                 .filter(Objects::nonNull)
                 .distinct()
                 .sorted()
-                .collect(Collectors.toList());
-        groupField.getItems().addAll(distinctGroups);
-        if (existingEntry != null && existingEntry.getGroup() != null) {
-            groupField.setValue(existingEntry.getGroup());
-        }
+                .toList());
 
-        // Commands area
-        TextArea commandsArea = new TextArea();
-        commandsArea.setPromptText(I18n.t("script.commands.prompt"));
-        commandsArea.setPrefRowCount(5);
         if (existingEntry != null) {
+            nameField.setText(existingEntry.getName());
+            pathField.setText(existingEntry.getWorkingDir());
             commandsArea.setText(String.join("\n", existingEntry.getCommands()));
+            groupField.setValue(existingEntry.getGroup());
+            noteArea.setText(existingEntry.getNote() == null ? "" : existingEntry.getNote());
         }
 
-        // Note - optional hint shown behind the card's (?) badge
-        TextArea noteArea = new TextArea();
-        noteArea.setPromptText(I18n.t("note.prompt"));
-        noteArea.setWrapText(true);
-        noteArea.setPrefRowCount(2);
-        if (existingEntry != null && existingEntry.getNote() != null) {
-            noteArea.setText(existingEntry.getNote());
-        }
+        problemLabel.getStyleClass().add("form-problem");
+        problemLabel.setWrapText(true);
 
-        // Add to grid
-        grid.add(StyleManager.createLabel(I18n.t("script.name")), 0, 0);
-        grid.add(nameField, 1, 0);
-        grid.add(StyleManager.createLabel(I18n.t("script.path")), 0, 1);
-        grid.add(pathField, 1, 1);
-        grid.add(browseBtn, 2, 1);
-        grid.add(StyleManager.createLabel(I18n.t("script.group")), 0, 2);
-        grid.add(groupField, 1, 2, 2, 1);
-        grid.add(StyleManager.createLabel(I18n.t("script.commands")), 0, 3);
-        grid.add(commandsArea, 1, 3, 2, 1);
-        grid.add(StyleManager.createLabel(I18n.t("script.note")), 0, 4);
-        grid.add(noteArea, 1, 4, 2, 1);
-
-        // Store references for extraction
-        grid.setUserData(new FormData(nameField, pathField, groupField, commandsArea, noteArea));
-
-        return grid;
+        VBox form = new VBox(14,
+                Dialogs.field(I18n.t("script.name"), nameField, null),
+                Dialogs.field(I18n.t("script.path"), pathRow, null),
+                Dialogs.field(I18n.t("script.commands"), commandsArea, I18n.t("script.commands.hint")),
+                Dialogs.field(I18n.t("script.group"), groupField, null),
+                Dialogs.field(I18n.t("script.note"), noteArea, null),
+                problemLabel);
+        form.getStyleClass().add("dialog-form");
+        form.setPrefWidth(Constants.SCRIPT_DIALOG_WIDTH);
+        return form;
     }
 
-    private static ScriptEntry extractScriptEntry(GridPane grid, ScriptEntry existingEntry) {
-        FormData data = (FormData) grid.getUserData();
-
-        String name = data.nameField.getText().trim();
-        String path = data.pathField.getText().trim();
-        // Read the editor directly rather than getValue(), which only reflects committed
-        // text and may not have updated yet at the moment OK is clicked.
-        String groupText = data.groupField.getEditor().getText().trim();
-        String group = groupText.isEmpty() ? null : groupText;
-
-        String[] cmdLines = data.commandsArea.getText().split("\n");
-        List<String> commands = new ArrayList<>();
-        for (String cmd : cmdLines) {
-            String trimmed = cmd.trim();
-            if (!trimmed.isEmpty()) {
-                commands.add(trimmed);
+    private void browse(Window owner) {
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle(I18n.t("script.browse.title"));
+        if (isDirectory(pathField.getText().trim())) {
+            chooser.setInitialDirectory(new File(pathField.getText().trim()));
+        }
+        File dir = chooser.showDialog(owner);
+        if (dir != null) {
+            pathField.setText(dir.getAbsolutePath());
+            if (nameField.getText().isBlank()) {
+                nameField.setText(dir.getName());
             }
         }
+    }
 
-        // Editing must keep the original id - runningProcesses/scriptCards are keyed by it,
-        // and minting a new one here would orphan a runner the same way renaming used to.
+    /**
+     * The button stays off until the name and path are non-empty, the path is a real
+     * directory, the name isn't already used by another script (renaming a script to its own
+     * current name is fine), and there's at least one non-blank command line - an empty command
+     * list would "succeed" having done nothing. The label says which of these is missing.
+     */
+    private void wireValidation(Node saveButton) {
+        Runnable validate = () -> {
+            String problem = findProblem();
+            problemLabel.setText(problem);
+            saveButton.setDisable(!problem.isEmpty());
+        };
+        nameField.textProperty().addListener((obs, oldVal, newVal) -> validate.run());
+        pathField.textProperty().addListener((obs, oldVal, newVal) -> validate.run());
+        commandsArea.textProperty().addListener((obs, oldVal, newVal) -> validate.run());
+        validate.run();
+    }
+
+    private String findProblem() {
+        String name = nameField.getText().trim();
+        String path = pathField.getText().trim();
+        boolean nameTaken = existingEntries.stream().anyMatch(e ->
+                e.getName().equals(name) && (existingEntry == null || !e.getId().equals(existingEntry.getId())));
+        if (nameTaken) {
+            return I18n.t("script.problem.nameTaken");
+        }
+        if (!path.isEmpty() && !isDirectory(path)) {
+            return I18n.t("script.problem.noFolder");
+        }
+        List<String> missing = new ArrayList<>();
+        if (name.isEmpty()) {
+            missing.add(I18n.t("script.missing.name"));
+        }
+        if (path.isEmpty()) {
+            missing.add(I18n.t("script.missing.folder"));
+        }
+        if (commandsArea.getText().isBlank()) {
+            missing.add(I18n.t("script.missing.command"));
+        }
+        return missing.isEmpty() ? "" : I18n.t("script.problem.missing", String.join(", ", missing));
+    }
+
+    private static boolean isDirectory(String path) {
+        try {
+            return !path.isEmpty() && Files.isDirectory(Path.of(path));
+        } catch (InvalidPathException e) {
+            return false;
+        }
+    }
+
+    private ScriptEntry extractScriptEntry() {
+        String name = nameField.getText().trim();
+        String path = pathField.getText().trim();
+        // Read the editor directly rather than getValue(), which only reflects committed
+        // text and may not have updated yet at the moment the button is clicked.
+        String group = groupField.getEditor().getText().trim();
+        List<String> commands = new ArrayList<>(commandsArea.getText().lines()
+                .map(String::trim)
+                .filter(line -> !line.isEmpty())
+                .toList());
+
+        // Editing must keep the original id - runs and rows are keyed by it, and minting a new
+        // one here would orphan a running process.
         ScriptEntry entry = existingEntry != null
                 ? new ScriptEntry(existingEntry.getId(), name, path, commands)
                 : new ScriptEntry(name, path, commands);
-        entry.setGroup(group);
-        entry.setNote(data.noteArea.getText());
+        entry.setGroup(group.isEmpty() ? null : group);
+        entry.setNote(noteArea.getText());
         if (existingEntry != null) {
             entry.setEnv(existingEntry.getEnv()); // not editable here - just don't drop it
         }
         return entry;
-    }
-
-    private static class FormData {
-        final TextField nameField;
-        final TextField pathField;
-        final ComboBox<String> groupField;
-        final TextArea commandsArea;
-        final TextArea noteArea;
-
-        FormData(TextField nameField, TextField pathField, ComboBox<String> groupField, TextArea commandsArea,
-                 TextArea noteArea) {
-            this.nameField = nameField;
-            this.pathField = pathField;
-            this.groupField = groupField;
-            this.commandsArea = commandsArea;
-            this.noteArea = noteArea;
-        }
     }
 }

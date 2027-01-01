@@ -3,170 +3,251 @@ package com.eashell.ui.components;
 import com.eashell.model.GroupNotesRepository;
 import com.eashell.model.ProjectFile.LinkedProject;
 import com.eashell.model.ScriptEntry;
+import com.eashell.service.RunState;
+import com.eashell.service.ScriptRun;
 import com.eashell.util.Constants;
 import com.eashell.util.I18n;
-import com.eashell.util.StyleManager;
 import javafx.event.Event;
+import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
+import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.ScrollBar;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.control.Separator;
+import javafx.scene.control.TextField;
 import javafx.scene.control.TitledPane;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
 import java.nio.file.Path;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
- * SCRIPT LIST PANEL (LEFT SIDE OF WINDOW)
+ * SCRIPT LIST (LEFT SIDE OF THE WINDOW) - also the navigation: the selected script is shown
+ * on the right.
  *
- * Responsible for displaying all saved scripts as a vertical list of cards.
- * Each script is represented by a separate ScriptCard.
+ * ┌──────────────────────────────────┐
+ * │ [ Find                 ] [+ ▾]   │ <- new script / link project
+ * ├──────────────────────────────────┤
+ * │ ▾ Shop App (link) (note)     [▶] │ <- linked project (eashell.json), read-only
+ * │   Problems in the file, if any   │
+ * │   ◉ API server          4:05 [■] │ <- ScriptRow
+ * │   · Web                      [▶] │
+ * │ ▾ Services                   [▶] │ <- the user's own group
+ * │   ...                            │
+ * ├──────────────────────────────────┤
+ * │ ◉ 2 running  Stop all     [⚙][?] │ <- the left part only while something runs
+ * └──────────────────────────────────┘
  *
- * Structure:
- * ┌──────────────────────────────────────┐
- * │ 📋 SCRIPTS            [🔗 LINK PROJECT] │
- * ├──────────────────────────────────────┤
- * │ ▾ 🔗 Shop App (?) [▶ RUN GROUP] [UNLINK] │ <- linked project (eashell.json),
- * │   ⚠ problems in the file, if any    │    read-only cards (RUN only)
- * │   [ScriptCard] [ScriptCard]          │
- * │ ▾ Web (?) [▶ RUN GROUP]              │ <- the user's own groups; (?) = NoteBadge
- * │   [ScriptCard] ...                   │    (scrollable)
- * └──────────────────────────────────────┘
+ * Keyboard: arrows select, Enter starts or stops, F2 edits, Delete deletes; typing in the
+ * field filters, Down goes from it to the list.
  */
 public class ScriptListPanel extends VBox {
-    // Container that holds all script cards
-    private final VBox scriptListContainer;
 
-    // Map for quick access to cards by the script's stable id (ScriptEntry.getId())
-    // Used to update status (⚫/🟢) when script starts
-    private final Map<String, ScriptCard> scriptCards;
+    /** Everything that isn't about a single script. */
+    public interface Actions extends ScriptRow.Actions {
+        void newScript();
 
-    // Callbacks for handling user actions
-    private final Consumer<ScriptEntry> onRun;         // Run script
-    private final Consumer<ScriptEntry> onEdit;        // Edit script
-    private final Consumer<ScriptEntry> onDelete;      // Delete script
-    private final Consumer<List<ScriptEntry>> onRunGroup; // Run every (not-already-running) script in a group
-    private final Runnable onLinkProject;              // "🔗 LINK PROJECT"
-    private final Consumer<Path> onUnlinkProject;      // A linked group's "UNLINK"
-    private final Consumer<ScriptEntry> onEditScriptNote; // A user script's (?) clicked
-    private final Consumer<String> onEditGroupNote;    // A user group's (?) clicked; arg = ScriptEntry.group (null = Ungrouped)
+        void linkProject();
+
+        void unlinkProject(Path file);
+
+        void runGroup(List<ScriptEntry> entries);
+
+        void editGroupNote(String group);
+
+        void stopAll();
+
+        void openSettings();
+
+        void openHelp();
+    }
+
+    private final Actions actions;
+    private final VBox content = new VBox();
+    private final ScrollPane scrollPane = new ScrollPane(content);
+    private final TextField searchField = new TextField();
+    private final ToggleButton activeFilter = new ToggleButton();
+    private final HBox runningBox;
+    private final Map<String, ScriptRow> rows = new LinkedHashMap<>(); // visible rows, in display order
+    private String selectedId;
+
+    // What refresh() was given last, so that filtering can rebuild without asking again.
+    private List<ScriptEntry> entries = List.of();
+    private List<LinkedProject> projects = List.of();
+    private List<ScriptEntry> orphans = List.of();
+    private Map<String, String> groupNotes = Map.of();
+    private Map<String, ScriptRun> runs = Map.of();
 
     // Groups the user collapsed, so a rebuild (which a live reload of eashell.json triggers
     // whenever an agent edits it) doesn't pop them back open. Session-only, not persisted.
     private final Set<String> collapsedGroups = new HashSet<>();
 
-    public ScriptListPanel(Consumer<ScriptEntry> onRun,
-                           Consumer<ScriptEntry> onEdit,
-                           Consumer<ScriptEntry> onDelete,
-                           Consumer<List<ScriptEntry>> onRunGroup,
-                           Runnable onLinkProject,
-                           Consumer<Path> onUnlinkProject,
-                           Consumer<ScriptEntry> onEditScriptNote,
-                           Consumer<String> onEditGroupNote) {
-        this.scriptCards = new HashMap<>();
-        this.onRun = onRun;
-        this.onEdit = onEdit;
-        this.onDelete = onDelete;
-        this.onRunGroup = onRunGroup;
-        this.onLinkProject = onLinkProject;
-        this.onUnlinkProject = onUnlinkProject;
-        this.onEditScriptNote = onEditScriptNote;
-        this.onEditGroupNote = onEditGroupNote;
+    public ScriptListPanel(Actions actions) {
+        this.actions = actions;
+        getStyleClass().add("list-panel");
 
-        // Spacing between panel elements
-        setSpacing(10);
-        setPadding(new Insets(20));
-
-        // Dark gradient panel background
-        getStyleClass().add("side-panel");
-
-        // === HEADER "📋 SCRIPTS" ===
-        Label header = new Label(I18n.t("scripts.header")); // "📋 SCRIPTS"
-        header.getStyleClass().add("panel-header"); // Purple glowing text
-
-        Button linkBtn = StyleManager.createSmallButton(I18n.t("project.link"), StyleManager.BTN_NEUTRAL);
-        linkBtn.setTooltip(new Tooltip(I18n.t("project.link.tooltip")));
-        linkBtn.setOnAction(e -> onLinkProject.run());
-        Region headerSpacer = new Region();
-        HBox.setHgrow(headerSpacer, Priority.ALWAYS);
-        HBox headerRow = new HBox(10, header, headerSpacer, linkBtn);
-        headerRow.setAlignment(Pos.CENTER_LEFT);
-
-        // === SCROLLABLE AREA ===
-        // Allows scrolling the list if there are many scripts. Transparent background comes
-        // from the .scroll-pane rule in app.css - ScrollPane carries that class by default.
-        ScrollPane scrollPane = new ScrollPane();
-        scrollPane.setFitToWidth(true); // Cards stretch to full width
-
-        // === CARD CONTAINER ===
-        scriptListContainer = new VBox(10); // 10px between cards
-        scriptListContainer.setPadding(new Insets(10));
-        scrollPane.setContent(scriptListContainer);
-
-        // JavaFX derives the wheel step from content height, so it shrinks as the list
-        // grows. Scale it back up to a fixed, comfortable speed.
-        scriptListContainer.setOnScroll(e -> {
-            double delta = e.getDeltaY() * Constants.SCROLL_SPEED_FACTOR;
-            scrollPane.setVvalue(scrollPane.getVvalue() - delta / scriptListContainer.getHeight());
-            // Without this, the event still bubbles to the ScrollPane's own skin handler,
-            // which scrolls again - the effective speed was SCROLL_SPEED_FACTOR + 1.
-            e.consume();
+        // === FIND + ADD ===
+        searchField.setPromptText(I18n.t("list.search"));
+        searchField.getStyleClass().add("search-field");
+        searchField.textProperty().addListener((obs, old, text) -> rebuild());
+        searchField.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
+            if (e.getCode() == KeyCode.ESCAPE && !searchField.getText().isEmpty()) {
+                searchField.clear();
+                e.consume();
+            } else if (e.getCode() == KeyCode.DOWN) {
+                scrollPane.requestFocus();
+                if (!rows.containsKey(selectedId)) {
+                    move(1);
+                }
+                e.consume();
+            }
         });
+        StackPane search = new StackPane(searchField, Icons.SEARCH.create());
+        search.getStyleClass().add("search");
+        StackPane.setAlignment(search.getChildren().get(1), Pos.CENTER_LEFT);
+        StackPane.setMargin(search.getChildren().get(1), new Insets(0, 0, 0, 10));
+        HBox.setHgrow(search, Priority.ALWAYS);
 
-        // ScrollPane stretches to full available height
-        VBox.setVgrow(scrollPane, Priority.ALWAYS);
+        MenuItem newScript = ScriptRow.item("list.newScript", actions::newScript);
+        newScript.setAccelerator(new KeyCodeCombination(KeyCode.N, KeyCombination.SHORTCUT_DOWN));
+        MenuItem link = ScriptRow.item("list.linkProject", actions::linkProject);
+        link.setAccelerator(new KeyCodeCombination(KeyCode.L, KeyCombination.SHORTCUT_DOWN));
+        MenuButton add = new MenuButton(I18n.t("list.add"), Icons.PLUS.create(), newScript, link);
+        add.getStyleClass().add("add-button");
+        add.setMinWidth(USE_PREF_SIZE);
+        HBox top = new HBox(8, search, add);
+        top.getStyleClass().add("list-top");
+        top.setAlignment(Pos.CENTER_LEFT);
 
-        // Add all elements: header, separator, scrollable area
-        getChildren().addAll(headerRow, new Separator(), scrollPane);
+        // === LIST ===
+        content.getStyleClass().add("list-content");
+        content.setMinWidth(0);
+        StackPane list = createScroller();
+        VBox.setVgrow(list, Priority.ALWAYS);
+        scrollPane.addEventFilter(KeyEvent.KEY_PRESSED, this::onKey);
+
+        // === FOOTER ===
+        Region pearl = new Region();
+        pearl.getStyleClass().add("mark-pearl");
+        activeFilter.setGraphic(pearl);
+        activeFilter.getStyleClass().add("running-toggle");
+        activeFilter.setTooltip(new Tooltip(I18n.t("list.onlyActive")));
+        activeFilter.selectedProperty().addListener((obs, was, is) -> rebuild());
+        Button stopAll = new Button(I18n.t("list.stopAll"));
+        stopAll.getStyleClass().add("text-button");
+        stopAll.setMinWidth(USE_PREF_SIZE);
+        stopAll.setOnAction(e -> actions.stopAll());
+        runningBox = new HBox(4, activeFilter, stopAll);
+        runningBox.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(runningBox, Priority.ALWAYS);
+        HBox footer = new HBox(4, runningBox,
+                Icons.SETTINGS.button(I18n.t("list.settings"), actions::openSettings),
+                Icons.HELP.button(I18n.t("list.help"), actions::openHelp));
+        footer.getStyleClass().add("list-footer");
+        footer.setAlignment(Pos.CENTER_LEFT);
+
+        getChildren().addAll(top, list, footer);
+        updateCounter();
     }
 
-    /**
-     * UPDATE SCRIPT LIST
-     *
-     * Called when:
-     * - New script is added (+ NEW SCRIPT)
-     * - Existing script is edited (✎ EDIT)
-     * - Script is deleted (✖ DELETE)
-     * - On application startup (loading from JSON file)
-     *
-     * - A linked project's eashell.json changed on disk (live reload)
-     *
-     * Clears old cards and creates new ones: first one section per linked project, then one
-     * collapsible section per distinct ScriptEntry.getGroup() of the user's own scripts
-     * (null -> "Ungrouped"). Grouping is a view-only concern - it doesn't touch the
-     * repository or how scripts run.
-     */
-    public void refresh(List<ScriptEntry> entries, List<LinkedProject> projects,
-                        Map<String, String> groupNotes) {
-        // Remove all old cards
-        scriptListContainer.getChildren().clear();
-        scriptCards.clear();
+    // The built-in scroll bar takes its own column, which would cut the selected row off from
+    // the script panel. This one floats over the list instead.
+    private StackPane createScroller() {
+        scrollPane.setFitToWidth(true);
+        scrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scrollPane.setVbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scrollPane.getStyleClass().add("list-scroll");
 
-        for (LinkedProject project : projects) {
-            scriptListContainer.getChildren().add(createProjectPane(project));
-        }
+        ScrollBar bar = new ScrollBar();
+        bar.setOrientation(Orientation.VERTICAL);
+        bar.setMin(0);
+        bar.setMax(1);
+        bar.getStyleClass().add("floating-bar");
+        bar.valueProperty().bindBidirectional(scrollPane.vvalueProperty());
+        Runnable measure = () -> {
+            double viewport = scrollPane.getViewportBounds().getHeight();
+            double height = content.getHeight();
+            bar.setVisible(height > viewport + 1);
+            bar.setVisibleAmount(height <= 0 ? 1 : Math.min(1, viewport / height));
+        };
+        scrollPane.viewportBoundsProperty().addListener((obs, o, n) -> measure.run());
+        content.heightProperty().addListener((obs, o, n) -> measure.run());
 
-        // If no scripts at all - show hint
-        if (entries.isEmpty()) {
-            if (projects.isEmpty()) {
-                showEmptyMessage();
+        // JavaFX derives the wheel step from content height, so it shrinks as the list grows.
+        content.addEventHandler(ScrollEvent.SCROLL, e -> {
+            double hidden = content.getHeight() - scrollPane.getViewportBounds().getHeight();
+            if (hidden > 0) {
+                scrollPane.setVvalue(scrollPane.getVvalue() - e.getDeltaY() * Constants.SCROLL_STEP / hidden);
             }
-            return;
+            e.consume(); // or the ScrollPane's own handler scrolls again
+        });
+
+        StackPane box = new StackPane(scrollPane, bar);
+        StackPane.setAlignment(bar, Pos.CENTER_RIGHT);
+        bar.setMaxWidth(USE_PREF_SIZE);
+        return box;
+    }
+
+    // =========================================================================
+    // CONTENT
+    // =========================================================================
+
+    /**
+     * Rebuilds the list: first scripts that are still running but are in no list any more, then
+     * one section per linked project, then one per distinct ScriptEntry.getGroup() of the
+     * user's own scripts. Grouping is a view-only concern.
+     */
+    public void refresh(List<ScriptEntry> entries, List<LinkedProject> projects, List<ScriptEntry> orphans,
+                        Map<String, String> groupNotes, Map<String, ScriptRun> runs) {
+        this.entries = entries;
+        this.projects = projects;
+        this.orphans = orphans;
+        this.groupNotes = groupNotes;
+        this.runs = runs;
+        rebuild();
+    }
+
+    private void rebuild() {
+        updateCounter(); // first: it may switch the filter off, which rebuilds the list by itself
+        content.getChildren().clear();
+        rows.clear();
+
+        if (!orphans.isEmpty()) {
+            addSection("orphans", I18n.t("list.removed"), null, null, orphans, List.of(), null);
+        }
+        for (LinkedProject project : projects) {
+            List<String> messages = new ArrayList<>(project.problems());
+            if (project.scripts().isEmpty() && messages.isEmpty()) {
+                messages.add(I18n.t("project.empty"));
+            }
+            NoteBadge badge = project.note() == null ? null : new NoteBadge(project.note(), null);
+            addSection("project:" + project.file(), project.group(), project.file(), badge,
+                    project.scripts(), messages, null);
         }
 
         // Grouped by the stored group key (null -> ""), not the translated "Ungrouped" label,
@@ -175,63 +256,124 @@ public class ScriptListPanel extends VBox {
                 .collect(Collectors.groupingBy(
                         e -> GroupNotesRepository.keyFor(e.getGroup()),
                         LinkedHashMap::new, Collectors.toList()));
-
         byGroup.keySet().stream()
                 .sorted(Comparator.comparing(this::groupLabel))
-                .forEach(key -> scriptListContainer.getChildren().add(
-                        createGroupPane(key, byGroup.get(key), groupNotes.get(key))));
+                .forEach(key -> {
+                    String group = key.equals(GroupNotesRepository.UNGROUPED_KEY) ? null : key;
+                    NoteBadge badge = new NoteBadge(groupNotes.get(key), () -> actions.editGroupNote(group));
+                    addSection("group:" + key, groupLabel(key), null, badge, byGroup.get(key), List.of(), group);
+                });
+
+        if (rows.isEmpty() && isFiltered()) {
+            Label nothing = new Label(activeFilter.isSelected()
+                    ? I18n.t("list.nothingActive") : I18n.t("list.nothingFound", searchField.getText().strip()));
+            nothing.getStyleClass().add("list-message");
+            nothing.setWrapText(true);
+            content.getChildren().add(nothing);
+        }
     }
 
     private String groupLabel(String groupKey) {
         return groupKey.equals(GroupNotesRepository.UNGROUPED_KEY) ? I18n.t("scripts.ungrouped") : groupKey;
     }
 
-    private TitledPane createGroupPane(String groupKey, List<ScriptEntry> groupEntries, String note) {
-        TitledPane pane = new TitledPane("", createCardsBox(groupEntries));
-        String group = groupKey.equals(GroupNotesRepository.UNGROUPED_KEY) ? null : groupKey;
-        NoteBadge badge = new NoteBadge(note, () -> onEditGroupNote.accept(group));
-        pane.setGraphic(createGroupHeader(groupLabel(groupKey), badge, groupEntries));
-        rememberExpansion(pane, "group:" + groupKey);
-        return pane;
+    private boolean isFiltered() {
+        return activeFilter.isSelected() || !searchField.getText().isBlank();
+    }
+
+    private boolean matches(ScriptEntry entry, String groupName) {
+        ScriptRun run = runs.get(entry.getId());
+        if (activeFilter.isSelected() && (run == null || !run.isActive())) {
+            return false;
+        }
+        String query = searchField.getText().strip().toLowerCase(Locale.ROOT);
+        return query.isEmpty() || (entry.getName() + "\n" + groupName + "\n" + String.join("\n", entry.getCommands()))
+                .toLowerCase(Locale.ROOT).contains(query);
     }
 
     /**
-     * A linked project: its eashell.json's scripts as read-only cards, any problems found
-     * in the file above them, and UNLINK in the header. The file path is in the tooltip.
+     * @param project the linked file, or null for the user's own group
+     * @param badge   the group's note, or null for none
      */
-    private TitledPane createProjectPane(LinkedProject project) {
-        VBox content = new VBox(8);
-        for (String problem : project.problems()) {
-            Label problemLabel = new Label("⚠ " + problem);
-            problemLabel.getStyleClass().add("project-problem");
-            problemLabel.setWrapText(true);
-            content.getChildren().add(problemLabel);
+    private void addSection(String key, String name, Path project, NoteBadge badge, List<ScriptEntry> all,
+                            List<String> messages, String group) {
+        List<ScriptEntry> shown = all.stream().filter(e -> matches(e, name)).toList();
+        if (shown.isEmpty() && isFiltered()) {
+            return;
         }
-        if (project.scripts().isEmpty() && project.problems().isEmpty()) {
-            Label emptyLabel = new Label(I18n.t("project.empty"));
-            emptyLabel.getStyleClass().add("project-problem");
-            emptyLabel.setWrapText(true);
-            content.getChildren().add(emptyLabel);
+        VBox body = new VBox();
+        body.getStyleClass().add("group-body");
+        body.setMinWidth(0); // long names are cut, never the buttons after them
+        for (String message : messages) {
+            Label label = new Label(message);
+            label.getStyleClass().add("group-message");
+            label.setWrapText(true);
+            body.getChildren().add(label);
         }
-        content.getChildren().add(createCardsBox(project.scripts()));
+        for (ScriptEntry entry : shown) {
+            ScriptRow row = new ScriptRow(entry, runs.get(entry.getId()), actions);
+            row.setSelected(entry.getId().equals(selectedId));
+            rows.put(entry.getId(), row);
+            body.getChildren().add(row);
+        }
 
-        // Read-only: the note comes from eashell.json, so no badge at all without one.
-        NoteBadge badge = project.note() == null ? null : new NoteBadge(project.note(), null);
-        HBox header = createGroupHeader(I18n.t("project.groupPrefix") + project.group(), badge, project.scripts());
-        Button unlinkBtn = StyleManager.createSmallButton(I18n.t("project.unlink"), StyleManager.BTN_NEUTRAL);
-        unlinkBtn.setOnAction(e -> onUnlinkProject.accept(project.file()));
-        unlinkBtn.setOnMouseClicked(Event::consume);
-        header.getChildren().add(unlinkBtn);
+        // === HEADER: name, where it comes from, note ... run all, unlink ===
+        Label nameLabel = new Label(name);
+        nameLabel.getStyleClass().add("group-name");
+        nameLabel.setMinWidth(0);
+        HBox header = new HBox(6, nameLabel);
+        header.setAlignment(Pos.CENTER_LEFT);
+        if (project != null) {
+            StackPane linkIcon = new StackPane(Icons.LINK.create());
+            linkIcon.getStyleClass().add("group-link");
+            Tooltip.install(linkIcon, new Tooltip(project.toString()));
+            header.getChildren().add(linkIcon);
+        }
+        if (badge != null) {
+            header.getChildren().add(badge);
+        }
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        header.getChildren().add(spacer);
 
-        TitledPane pane = new TitledPane("", content);
+        if (!key.equals("orphans") && all.size() > 1) {
+            Button runAll = Icons.PLAY.button(I18n.t("list.runGroup"), () -> actions.runGroup(all));
+            runAll.getStyleClass().addAll("group-button", "run-toggle");
+            runAll.setOnMouseClicked(Event::consume); // or the click also folds the group
+            header.getChildren().add(runAll);
+        }
+
+        TitledPane pane = new TitledPane("", body);
+        pane.getStyleClass().add("group");
         pane.setGraphic(header);
-        pane.setTooltip(new Tooltip(project.file().toString()));
-        rememberExpansion(pane, "project:" + project.file());
-        return pane;
-    }
-
-    private void rememberExpansion(TitledPane pane, String key) {
-        pane.setExpanded(!collapsedGroups.contains(key));
+        pane.setAnimated(false);
+        pane.setMinWidth(0);
+        pane.setFocusTraversable(false);
+        header.prefWidthProperty().bind(pane.widthProperty().subtract(40));
+        if (project != null || badge != null) {
+            ContextMenu menu = new ContextMenu();
+            if (project != null) {
+                menu.getItems().add(ScriptRow.item("project.unlink", () -> actions.unlinkProject(project)));
+            } else {
+                menu.getItems().add(ScriptRow.item("group.editNote", () -> actions.editGroupNote(group)));
+            }
+            if (project != null) {
+                // Right click alone would hide the only way to unlink.
+                Button more = Icons.MORE.button(I18n.t("list.more"), () -> { });
+                more.getStyleClass().add("group-button");
+                more.setOnMouseClicked(Event::consume);
+                more.setOnAction(e -> {
+                    Bounds b = more.localToScreen(more.getBoundsInLocal());
+                    menu.show(more, b.getMinX(), b.getMaxY() + 2);
+                });
+                header.getChildren().add(Math.max(1, header.getChildren().indexOf(spacer) + 1), more);
+            }
+            header.setOnContextMenuRequested(e -> {
+                menu.show(header, e.getScreenX(), e.getScreenY());
+                e.consume();
+            });
+        }
+        pane.setExpanded(isFiltered() || !collapsedGroups.contains(key));
         pane.expandedProperty().addListener((obs, was, isExpanded) -> {
             if (isExpanded) {
                 collapsedGroups.remove(key);
@@ -239,115 +381,122 @@ public class ScriptListPanel extends VBox {
                 collapsedGroups.add(key);
             }
         });
+        content.getChildren().add(pane);
     }
 
-    private VBox createCardsBox(List<ScriptEntry> groupEntries) {
-        VBox cardsBox = new VBox(10);
-        cardsBox.setPadding(new Insets(5, 0, 0, 0));
+    // =========================================================================
+    // SELECTION AND KEYBOARD
+    // =========================================================================
 
-        for (ScriptEntry entry : groupEntries) {
-            ScriptCard card = new ScriptCard(entry, onRun, onEdit, onDelete, onEditScriptNote);
-
-            // Save card in map for quick access, keyed by the stable id (not the display
-            // name, which is neither unique nor stable across edits)
-            scriptCards.put(entry.getId(), card);
-
-            cardsBox.getChildren().add(card);
-        }
-        return cardsBox;
+    /** Marks a row as the one shown on the right. Doesn't call back. */
+    public void setSelected(String scriptId) {
+        selectedId = scriptId;
+        rows.forEach((id, row) -> row.setSelected(id.equals(scriptId)));
     }
 
-    /**
-     * Group header: name + a button that runs every not-already-running script in the group.
-     * Filtering already-running entries out is MainWindow's job (it owns runningProcesses) -
-     * onRunGroup is a separate callback from onRun specifically so it can do that silently,
-     * instead of the per-card RUN button's blocking "already running" warning firing once per
-     * already-running script in the group.
-     */
-    private HBox createGroupHeader(String groupName, NoteBadge badge, List<ScriptEntry> groupEntries) {
-        Label nameLabel = new Label(groupName);
-        nameLabel.getStyleClass().add("group-header-label");
-
-        Button runGroupBtn = StyleManager.createSmallButton(I18n.t("scripts.runGroup"), StyleManager.BTN_ACCENT);
-        runGroupBtn.setOnAction(e -> onRunGroup.accept(groupEntries));
-        // Without this, clicking the button also toggles the TitledPane's expand/collapse.
-        runGroupBtn.setOnMouseClicked(Event::consume);
-
-        HBox headerBox = new HBox(10, nameLabel);
-        if (badge != null) {
-            headerBox.getChildren().add(badge);
-        }
-        headerBox.getChildren().add(runGroupBtn);
-        headerBox.setAlignment(Pos.CENTER_LEFT);
-        return headerBox;
+    public String firstScriptId() {
+        return rows.isEmpty() ? null : rows.keySet().iterator().next();
     }
 
-    /**
-     * MESSAGE WHEN NO SCRIPTS
-     *
-     * Displayed when user hasn't added any scripts yet.
-     * Hints to click "NEW SCRIPT" to get started.
-     */
-    private void showEmptyMessage() {
-        Label emptyLabel = new Label(I18n.t("scripts.empty"));
-        emptyLabel.getStyleClass().add("empty-list-label"); // Gray centered text
-        emptyLabel.setAlignment(Pos.CENTER);
-        scriptListContainer.getChildren().add(emptyLabel);
+    public void focusSearch() {
+        searchField.requestFocus();
+        searchField.selectAll();
     }
 
-    /**
-     * UPDATE SCRIPT STATUS
-     *
-     * Changes status indicator (⚫/🟢) on card when:
-     * - Script starts (running = true) -> 🟢 green with glow
-     * - Script stops (running = false) -> ⚫ gray
-     *
-     * @param scriptId - stable script id
-     * @param running - whether script is running
-     */
-    public void updateScriptStatus(String scriptId, boolean running) {
-        // Find card by script id
-        ScriptCard card = scriptCards.get(scriptId);
+    public void focusList() {
+        scrollPane.requestFocus();
+    }
 
-        if (card != null) {
-            if (running) {
-                // Set status to "running" (🟢)
-                StyleManager.setRunningStatus(card.getStatusLabel());
-            } else {
-                // Set status to "stopped" (⚫)
-                StyleManager.setStoppedStatus(card.getStatusLabel());
+    private void onKey(KeyEvent e) {
+        ScriptRow row = rows.get(selectedId);
+        switch (e.getCode()) {
+            case UP -> move(-1);
+            case DOWN -> move(1);
+            case ENTER -> {
+                if (row != null) {
+                    actions.toggle(row.getEntry());
+                }
+            }
+            case F2 -> {
+                if (row != null && !row.getEntry().isLinked()) {
+                    actions.edit(row.getEntry());
+                }
+            }
+            case DELETE -> {
+                if (row != null && !row.getEntry().isLinked()) {
+                    actions.delete(row.getEntry());
+                }
+            }
+            default -> {
+                return;
             }
         }
+        e.consume();
     }
 
-    /**
-     * Marks a card as queued (🟡) - submitted to the executor but not yet actually running,
-     * because the bounded thread pool is full. Distinct from "running" so the card doesn't
-     * claim to be doing work it hasn't started yet.
-     *
-     * @param scriptId - stable script id
-     */
-    public void updateScriptQueuedStatus(String scriptId) {
-        ScriptCard card = scriptCards.get(scriptId);
-        if (card != null) {
-            StyleManager.setQueuedStatus(card.getStatusLabel());
+    private void move(int step) {
+        List<ScriptRow> visible = rows.values().stream().filter(ScriptListPanel::isUnfolded).toList();
+        if (visible.isEmpty()) {
+            return;
+        }
+        int current = visible.indexOf(rows.get(selectedId));
+        int next = current < 0 ? 0 : Math.max(0, Math.min(visible.size() - 1, current + step));
+        actions.select(visible.get(next).getEntry());
+        reveal(visible.get(next));
+    }
+
+    private static boolean isUnfolded(ScriptRow row) {
+        for (Node n = row; n != null; n = n.getParent()) {
+            if (n instanceof TitledPane pane) {
+                return pane.isExpanded();
+            }
+        }
+        return true;
+    }
+
+    private void reveal(ScriptRow row) {
+        double viewport = scrollPane.getViewportBounds().getHeight();
+        double hidden = content.getHeight() - viewport;
+        if (hidden <= 0) {
+            return;
+        }
+        Bounds b = content.sceneToLocal(row.localToScene(row.getLayoutBounds()));
+        double top = scrollPane.getVvalue() * hidden;
+        if (b.getMinY() - 36 < top) {
+            scrollPane.setVvalue((b.getMinY() - 36) / hidden);
+        } else if (b.getMaxY() + 12 > top + viewport) {
+            scrollPane.setVvalue((b.getMaxY() + 12 - viewport) / hidden);
         }
     }
 
-    /**
-     * GET ALL STATUS INDICATORS
-     *
-     * Returns map: script_id -> status_indicator
-     * Used in handleStopAll() for bulk status updates.
-     *
-     * @return map with status indicators of all scripts
-     */
-    public Map<String, Label> getStatusLabels() {
-        Map<String, Label> labels = new HashMap<>();
+    // =========================================================================
+    // RUNS
+    // =========================================================================
 
-        // Extract status indicator from each card
-        scriptCards.forEach((id, card) -> labels.put(id, card.getStatusLabel()));
+    public void updateRun(ScriptRun run) {
+        ScriptRow row = rows.get(run.getScriptId());
+        if (row != null) {
+            row.update(run);
+        }
+        updateCounter();
+        if (activeFilter.isSelected() && (row != null) != run.isActive()) {
+            rebuild(); // "only what is running" has to stay true while scripts start and end
+        }
+    }
 
-        return labels;
+    public void tick() {
+        rows.values().forEach(ScriptRow::tick);
+    }
+
+    private void updateCounter() {
+        long waiting = runs.values().stream().filter(r -> r.getState() == RunState.WAITING).count();
+        long running = runs.values().stream().filter(ScriptRun::isActive).count() - waiting;
+        runningBox.getChildren().forEach(node -> node.setVisible(running + waiting > 0));
+        activeFilter.setText(waiting == 0
+                ? I18n.t("list.running", String.valueOf(running))
+                : I18n.t("list.runningAndWaiting", String.valueOf(running), String.valueOf(waiting)));
+        if (running + waiting == 0 && activeFilter.isSelected()) {
+            activeFilter.setSelected(false); // nothing left to filter by; rebuilds the list
+        }
     }
 }

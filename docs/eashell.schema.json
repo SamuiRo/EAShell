@@ -17,11 +17,11 @@
     },
     "note": {
       "type": "string",
-      "description": "Shown when hovering the (?) next to the group's name. Use it for what the developer needs before starting anything - most often the start order (\"1) API server 2) Seed DB 3) Frontend\") or prerequisites."
+      "description": "Shown when pointing at the small page next to the group's name. Use it for what the developer needs before starting anything - most often the start order (\"1) API server 2) Seed DB 3) Frontend\") or prerequisites."
     },
     "scripts": {
       "type": "array",
-      "description": "The commands. Each entry becomes one card with a RUN button; the group's RUN GROUP starts all of them in parallel.",
+      "description": "The commands. Each entry becomes one script in the list; the triangle next to the group's name starts all of them in parallel.",
       "items": {
         "type": "object",
         "required": ["name", "commands"],
@@ -43,7 +43,7 @@
           },
           "note": {
             "type": "string",
-            "description": "Shown when hovering the (?) next to this script's name: what it does, when to run it, what it needs first."
+            "description": "Shown above this script's output: what it does, when to run it, what it needs first."
           },
           "env": {
             "type": "object",

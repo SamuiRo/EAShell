@@ -1,8 +1,6 @@
 package com.eashell.ui.dialogs;
 
-import com.eashell.util.Constants;
 import com.eashell.util.I18n;
-import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonBar.ButtonData;
 import javafx.scene.control.ButtonType;
 
@@ -20,7 +18,12 @@ import javafx.scene.control.ButtonType;
 public final class DialogButtons {
 
     public static ButtonType ok() {
-        return new ButtonType(I18n.t("button.ok"), ButtonData.OK_DONE);
+        return action(I18n.t("button.ok"));
+    }
+
+    /** The dialog's main button, named after what it does: "Save", "Delete". */
+    public static ButtonType action(String text) {
+        return new ButtonType(text, ButtonData.OK_DONE);
     }
 
     public static ButtonType cancel() {
@@ -29,18 +32,6 @@ public final class DialogButtons {
 
     public static ButtonType close() {
         return new ButtonType(I18n.t("button.close"), ButtonData.CANCEL_CLOSE);
-    }
-
-    /**
-     * A one-button message box with nothing left untranslated: Alert's default title and
-     * header ("Warning", "Information") also come from JavaFX's own bundle, so they are
-     * replaced by the app name and no header.
-     */
-    public static Alert messageBox(Alert.AlertType type, String text) {
-        Alert alert = new Alert(type, text, ok());
-        alert.setTitle(Constants.APP_TITLE);
-        alert.setHeaderText(null);
-        return alert;
     }
 
     private DialogButtons() {}

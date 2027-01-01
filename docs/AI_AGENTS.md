@@ -4,13 +4,13 @@ An AI agent working on a project (Claude Code, Cursor, Copilot, …) can hand yo
 and seed commands by writing one file, `eashell.json`, in the project's root folder. You link the
 project in EAShell once; from then on every change the agent makes to the file shows up in EAShell
 immediately, as a group of its own — start the backend and frontend with one click, run the seed,
-watch each in its own console tab.
+watch the output of each.
 
 No plugin, no MCP server, no agent configuration: agents already know how to edit files.
 
 ## How it works
 
-1. In EAShell: **🔗 LINK PROJECT** (or Ctrl+L) → pick the project folder. If it has no
+1. In EAShell: **Add → Link a project** (or Ctrl+L) → pick the project folder. If it has no
    `eashell.json` yet, EAShell offers to create an empty one.
 2. Paste the note below into the project's `CLAUDE.md` / `AGENTS.md` / `.cursorrules`.
 3. Ask the agent to add commands (or it adds them as it builds the app). The group updates
@@ -18,11 +18,12 @@ No plugin, no MCP server, no agent configuration: agents already know how to edi
 
 Rules EAShell follows, so this is safe:
 
-- **Nothing runs on its own.** Linking only *shows* the commands; you press RUN.
+- **Nothing runs on its own.** Linking only *shows* the commands; you press Run.
 - **Linking is always your action.** A cloned repository that contains an `eashell.json` adds
   nothing until you link it.
-- **Read-only in EAShell.** Linked cards have only RUN — the file is the single source, so there's
-  nothing to overwrite or merge. UNLINK removes the group and leaves the file alone.
+- **Read-only in EAShell.** Linked scripts can only be run — the file is the single source, so
+  there's nothing to overwrite or merge. Unlinking (the three dots next to the group's name) removes
+  the group and leaves the file alone.
 - **A broken edit doesn't wipe the group.** If the file is mid-write or has a syntax error, the
   last good version stays on screen with the error shown above it. A single bad entry is skipped
   and reported; the rest still load.
@@ -49,12 +50,12 @@ Rules EAShell follows, so this is safe:
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `group` | no | Group title in EAShell. Default: the folder's name. |
-| `note` | no | Group note, shown on hovering the group's (?) — typically the start order. |
+| `note` | no | Group note, shown when you point at the small page next to the group's name — typically the start order. |
 | `scripts[].name` | yes | Unique in the file. It is the script's identity — renaming it makes a new script. |
 | `scripts[].cwd` | no | Working directory, relative to the file's folder. Default: the file's folder. |
 | `scripts[].commands` | yes | Run one after another, each in a **fresh** shell (PowerShell on Windows, `sh -c` elsewhere). |
 | `scripts[].env` | no | Extra environment variables. |
-| `scripts[].note` | no | Script note, shown on hovering the card's (?) — what it does, when to run it. |
+| `scripts[].note` | no | Script note, shown above the script's output — what it does, when to run it. |
 
 The full JSON Schema is [`eashell.schema.json`](eashell.schema.json).
 

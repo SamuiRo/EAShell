@@ -12,9 +12,12 @@ Legend: **P0** = user-visible defect · **P1** = correctness/robustness risk · 
 
 Items **1–22** come from the original 1.2.1 review. Items **23–32** were found during the
 [v2.0.0 verification pass](#verification-pass-v200) — regressions and gaps in the fixes
-themselves. All ten were fixed in v2.0.1; see the status table for exact versions.
+themselves. All ten were fixed in v2.0.1; see the status table for exact versions. Items **33–34**
+came up in v2.3.0, items **35–39** while rebuilding the window in
+[v2.5.0](#found-while-building-v250-new-window). Older entries name classes that are gone since then
+(`OutputPanel`, `ScriptCard`, `TopBar`): they describe the code as it was.
 
-## Status (as of v2.0.0)
+## Status (as of v2.5.0)
 
 | # | Item | Status |
 | --- | --- | --- |
@@ -27,23 +30,23 @@ themselves. All ten were fixed in v2.0.1; see the status table for exact version
 | 7 | Saving not crash-safe | ✅ Fixed — v1.2.6 |
 | 8 | Renaming orphans runner (name-based identity) | ✅ Fixed — v1.2.7 |
 | 9 | No input validation in script dialog | ✅ Fixed — v1.2.7 |
-| 10 | `process` reassigned while reader may still run | Open |
-| 11 | `flushBuffer()` posts to FX thread while holding lock | Open |
-| 12 | `getOutputAreaFromTab` depends on child order | Open |
+| 10 | `process` reassigned while reader may still run | ✅ Fixed — v2.5.0 (each reader gets its own process) |
+| 11 | `flushBuffer()` posts to FX thread while holding lock | ✅ Fixed — v2.5.0 |
+| 12 | `getOutputAreaFromTab` depends on child order | ✅ Fixed — v2.5.0 (there are no output tabs any more) |
 | 13 | Cleanup only runs on window close button | Open |
-| 14 | `ProcessRunner` coupled to JavaFX widgets | Open — blocks real `ProcessRunner` tests |
+| 14 | `ProcessRunner` coupled to JavaFX widgets | ✅ Fixed — v2.5.0 (reports into `ScriptRun`; still hops through `Platform.runLater`) |
 | 15 | Styling split between inline strings and synthetic stylesheet | ✅ Fixed — v1.2.9 |
 | 16 | Palette constants misleading | ✅ Fixed — v1.2.9 |
 | 17 | Version duplicated in three places | ✅ Fixed — v2.2.0 (`pom.xml` is the only source; Launch4j, About tab, package.ps1 and the release workflow derive from it) |
 | 18 | Stale/empty build files, groupId typo | Open |
 | 19 | `TopBar` polls once a second forever | ✅ Fixed — v2.2.0 |
-| 20 | No real tests | Partially fixed — v1.2.6 added `ScriptEntry`/`ScriptRepository` coverage; `ProcessRunner` still blocked by item 14 |
+| 20 | No real tests | ✅ Fixed — v1.2.6 (model), v2.5.0 (`ScriptRunTest` runs real commands). Widgets are still checked by hand |
 | 21 | Drop shadows applied twice, cost frames | ✅ Fixed — v1.2.2 |
 | 22 | No CI | ✅ Fixed — v2.2.0 (`ci.yml` build+tests on push/PR, `release.yml` publishes on a version tag) |
 | 23 | `\r` discard flag lost when a newline follows in the same chunk | ✅ Fixed — v2.0.1 |
 | 24 | `stop()` blocks the FX thread up to 2 s per script | ✅ Fixed — v2.0.1 |
 | 25 | Re-running a group stacks N modal "already running" dialogs | ✅ Fixed — v2.0.1 |
-| 26 | Queued scripts are shown and counted as running | ✅ Fixed — v2.0.1 |
+| 26 | Queued scripts are shown and counted as running | ✅ Fixed — v2.0.1 (indicator), v2.5.0 (the counter: "2 running, 1 waiting") |
 | 27 | Tab ends as "✓ success" after STOP | ✅ Fixed — v2.0.1 |
 | 28 | Scroll handler doesn't consume the event (double scroll) | ✅ Fixed — v2.0.1 |
 | 29 | Test-scope jars ship inside the app-image | ✅ Fixed — v2.0.1 |
@@ -52,6 +55,11 @@ themselves. All ten were fixed in v2.0.1; see the status table for exact version
 | 32 | A script with zero commands passes validation | ✅ Fixed — v2.0.1 |
 | 33 | CRLF output lines erased - console shows only blank lines | ✅ Fixed — v2.3.0 |
 | 34 | Double quotes inside commands stripped on Windows | ✅ Fixed — v2.3.0 |
+| 35 | A failed command ends as a success | ✅ Fixed — v2.5.0 |
+| 36 | The end of the output, or a prompt, doesn't show up | ✅ Fixed — v2.5.0 |
+| 37 | Earlier output can't be read while more arrives | ✅ Fixed — v2.5.0 |
+| 38 | Processes outlive the closed window | ✅ Fixed — v2.5.0 |
+| 39 | Stop leaves processes behind or starts the next one | ✅ Fixed — v2.5.0 |
 
 ---
 
@@ -192,6 +200,8 @@ reject a name already present in the repository (except when editing that same e
 
 ### 10. `process` is reassigned while the previous reader may still run
 
+> ✅ **Fixed in v2.5.0.** The reader is given its own process.
+
 The loop overwrites the `process` field per command (`ProcessRunner.java:50`) and joins the reader
 with a 1 s cap (`:57`). A reader still draining a large tail can then read the *next* command's
 stream.
@@ -201,12 +211,16 @@ reading the mutable field; make `process` `volatile`, likewise `lastUIUpdate`.
 
 ### 11. `flushBuffer()` posts to the FX thread while holding the buffer lock
 
+> ✅ **Fixed in v2.5.0.**
+
 `Platform.runLater` is called inside `synchronized (outputBuffer)` (`ProcessRunner.java:107–120`).
 Harmless today, but it means the lock is held across a queue operation on a hot path.
 
 **Fix:** copy and clear the buffer inside the lock, then post outside it.
 
 ### 12. `getOutputAreaFromTab` depends on child order
+
+> ✅ **Gone in v2.5.0**, together with the output tabs.
 
 `((VBox) tab.getContent()).getChildren().get(0)` (`OutputPanel.java:162`). Adding a header, a search
 bar or a status strip to the tab silently redirects all output into a `ClassCastException`.
@@ -229,6 +243,9 @@ shutdown path).
 ## P2 — maintainability
 
 ### 14. `ProcessRunner` is coupled to JavaFX widgets
+
+> ✅ **Fixed in v2.5.0.** It reports into `ScriptRun`, which has no widgets
+> ([`ARCHITECTURE.md`](ARCHITECTURE.md) §4–5).
 
 It holds a `TextArea` and a `Tab` and calls `Platform.runLater` directly. This is why the service
 layer cannot be tested headlessly and why `AppTest` asserts `true`.
@@ -301,7 +318,7 @@ Failing that, a JavaFX `Timeline` at least stays on the FX toolkit's own schedul
 ### 20. No real tests
 
 > **Partially fixed in v1.2.6.** `ScriptEntryTest`/`ScriptRepositoryTest` now cover the first two
-> steps below. `ProcessRunner` is still blocked on item 14.
+> steps below. **v2.5.0** added the third: `ScriptRunTest` runs real commands.
 
 `AppTest.shouldAnswerWithTrue` is the Maven archetype placeholder. JUnit 5 is already configured.
 
@@ -437,6 +454,7 @@ warning, which is still the right behaviour for an explicit single click.
 > fires the real `onStatusChange(id, true)` as its first action once a thread actually picks it
 > up. **Not fixed:** "Running: N" still counts queued entries (it reads `runningProcesses.size()`,
 > and a queued runner is still in that map) - out of scope for the minimal version of this fix.
+> **v2.5.0** counts them separately.
 
 With `newFixedThreadPool(MAX_CONCURRENT_SCRIPTS)` (8), `handleRunScript` puts the runner in
 `runningProcesses` and calls `updateScriptStatus(id, true)` **before** `executorService.submit`
@@ -561,7 +579,57 @@ the `-Command` argument is a fixed, quote-free `. ([ScriptBlock]::Create($env:EA
 `-EncodedCommand` was tried first and rejected: with redirected streams PowerShell switches errors
 and progress to CLIXML. `sh -c` (non-Windows) was never affected.
 
-### Suggested order for these
+---
+
+## Found while building v2.5.0 (new window)
+
+### 35. A failed command ends as a success · P0
+
+> ✅ **Fixed in v2.5.0.**
+
+The exit code was printed but decided nothing: a failed `npm test` ended with the same ✓ as a good
+one. And PowerShell's own exit code says 0 or 1 at best. Now `EXIT_WITH_CODE` runs after the user's
+command and passes on the program's code; anything but 0 marks the script as failed.
+
+**Trap:** `$?` alone is not enough. With `2>&1` Windows PowerShell 5.1 wraps each stderr line in an
+error record and sets `$?` to false although the program exited with 0, so `node --version 2>&1`
+style commands looked failed. `ScriptRunTest.redirectedErrorOutputAloneIsNotAFailure` covers it.
+
+### 36. The end of the output, or a prompt, doesn't show up · P0
+
+> ✅ **Fixed in v2.5.0.**
+
+A flush happened only when the *next* chunk arrived. Text followed by silence, such as
+`Deploy? (y/n)`, stayed in the buffer. Now the first character schedules the flush.
+
+### 37. Earlier output can't be read while more arrives · P1
+
+> ✅ **Fixed in v2.5.0.**
+
+Each flush scrolled to the end ([`ROADMAP.md`](ROADMAP.md) §5.3). `ConsoleView` follows the output
+only while its last line is visible.
+
+### 38. Processes outlive the closed window · P0
+
+> ✅ **Fixed in v2.5.0.**
+
+`stop()` did its work on a daemon thread, which the JVM abandoned on exit, sometimes before it had
+listed the children. A dev server then went on running with no window to stop it from. The stop
+thread is no longer a daemon.
+
+### 39. Stop leaves processes behind or starts the next one · P0
+
+> ✅ **Fixed in v2.5.0.**
+
+Children were destroyed before their shell. The shell saw its program end and went on with the line:
+stopping `npm test; npm run deploy` could start the deploy. Listing the descendants takes a while
+too, and what the shell started meanwhile was missed: in a stress test of 320 processes up to 33
+stayed alive. Now the shell goes first, and the descendants are listed again once it is dead (0 of
+320). `ScriptRunTest.stoppingLeavesNoProcessBehindAndDoesNotGoOnWithTheLine`.
+
+---
+
+### Suggested order for these (items 23–32)
 
 All ten shipped together in v2.0.1, in roughly this order:
 
@@ -588,12 +656,13 @@ is designed in [`ROADMAP.md`](ROADMAP.md).
 This list covered defects only; the merged sequence that interleaved these fixes with the roadmap
 features (and respected the blocking dependencies) was [`ROADMAP.md`](ROADMAP.md) §8, now complete
 through step 9. What's below is the original plan, kept for history — items 1–9, 15, 16, 21 (and
-partially 20) are done; 10–14, 17–19, 22 are not, and weren't blocking anything else.
+partially 20) are done; 10–14, 17–19, 22 were not
+at the time (since then only 13 and 18 are open), and weren't blocking anything else.
 
 1. Items **1, 4** — smallest diffs, most visible defects. One commit. ✅ done (v1.2.3)
 2. Items **2, 3** — process control and encoding; both live inside `ProcessRunner.java`. ✅ done (v1.2.4, v1.2.2)
 3. Items **5, 6, 7** — data safety, all inside `ScriptRepository` + `Constants`. Add tests here first. ✅ done (v1.2.6)
-4. Items **12, 14** — decouple `ProcessRunner` from the UI. This is the refactor that unlocks testing. **Not done** — turned out not to be a hard prerequisite for items 8/9 after all; see below.
+4. Items **12, 14** — decouple `ProcessRunner` from the UI. This is the refactor that unlocks testing. ✅ done (v2.5.0) — turned out not to be a hard prerequisite for items 8/9 after all; see below.
 5. Items **8, 9** — identity and validation. ✅ done (v1.2.7) — done without waiting on item 14, since
    the actual blocker for stable identity was giving `ScriptEntry` a UUID, not decoupling `ProcessRunner`.
 6. Items **15, 16** — the CSS migration. Self-contained; can proceed in parallel with everything above. ✅ done (v1.2.9)

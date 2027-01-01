@@ -8,15 +8,15 @@ the packaging runbook is [`PACKAGING.md`](PACKAGING.md).
 An item that doubles the complexity of the codebase to serve a narrow scenario does not belong in
 this document — see [§7 Explicitly out of scope](#7-explicitly-out-of-scope).
 
-**Status as of v2.0.1:** §1–§4 done. §5: 5.1/5.2 done, 5.3/5.5 not done, 5.4 still deliberately
-deferred. §6: single-instance lock done, the rest not done. See §8's table for the full picture.
+**Status as of v2.5.0:** §1–§5 done, except that 5.4 colors errors by how a line looks, not by
+stream. §6: see its table. Sections 1–5 keep the original designs, so they name classes that no longer
+exist (`OutputPanel`, `ScriptCard`, `TopBar`); how it works today is in
+[`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 **The v2.0.0 verification pass** found that three shipped features had defects undercutting them
 (§5.1 didn't actually remove duplicate progress lines, §4.1 scrolled twice, §1's group-run and
 bounded pool produced stacked modal dialogs and phantom "running" indicators) — **all fixed in
-v2.0.1**. See [`IMPROVEMENTS.md`](IMPROVEMENTS.md) items 23–32 for exactly what changed; one gap
-remains open there by design choice, not oversight (item 26's "Running: N" still counts queued
-scripts).
+v2.0.1**. See [`IMPROVEMENTS.md`](IMPROVEMENTS.md) items 23–32 for exactly what changed.
 
 ---
 
@@ -242,7 +242,7 @@ Small changes, disproportionate effect on daily use.
 > ✅ 5.1 and 5.2 **implemented in v1.2.2**. The v2.0.0 verification pass found 5.1 didn't actually
 > work — duplicated progress lines in two of three reproduced cases — fixed in v2.0.1
 > ([`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 23), manually re-verified against a real progress-bar
-> loop. 5.3 and 5.5 **not done**. 5.4 remains deliberately deferred.
+> loop. 5.3 and 5.5 **implemented in v2.5.0**, 5.4 in part.
 
 ### 5.1 Carriage returns (`\r`)
 
@@ -265,6 +265,8 @@ Do **not** implement ANSI colour rendering (§7).
 
 ### 5.3 Auto-scroll lock
 
+> ✅ **Implemented in v2.5.0**, with a "To the end" button.
+
 `flushBuffer` calls `outputArea.setScrollTop(Double.MAX_VALUE)` on every flush
 (`ProcessRunner.java:119`), which yanks the view back down every 100 ms and makes reading earlier
 output impossible. Track whether the user has scrolled away from the bottom and suppress the
@@ -272,12 +274,18 @@ auto-scroll until they return.
 
 ### 5.4 Distinguish stderr
 
+> **In part, v2.5.0:** lines that look like an error or a warning are colored
+> (`ConsoleLine`), and `ConsoleView` has its own selection and copying, so the cost named below is
+> paid. The streams are still merged: read separately, they would lose their order.
+
 `pb.redirectErrorStream(true)` (`ProcessRunner.java:49`) merges the streams, so errors are visually
 indistinguishable. Reading them separately and colouring stderr requires replacing `TextArea` with
 `TextFlow`, which loses selection and copy behaviour. **Deferred** — the cost is higher than it
 first appears.
 
 ### 5.5 Tab reuse
+
+> ✅ **v2.5.0** went further: no tabs at all, the selected script shows its latest output.
 
 Tabs accumulate without limit. One tab per script — re-running clears and reuses it — removes most
 of the reasons to close tabs manually, and interacts well with the "already running" check.
@@ -293,16 +301,16 @@ Ordered by value per line of code.
 | Item | Status | Notes |
 | --- | --- | --- |
 | **Single-instance lock** | ✅ Done — v1.2.10 | Two copies overwrite each other's `eashell_data.json` — last write wins, silently. `FileChannel.tryLock()` on a lock file under the data dir; a second launch shows a warning and exits before touching the data file. |
-| **Search / filter** | Not done | `TextField` above the list, filter before `refresh()`. Becomes more valuable now that groups exist. |
+| **Search / filter** | ✅ Done — v2.5.0 | By name, group or command (Ctrl+F); clicking "N running" shows only those. |
 | **Settings dialog + themes + help** | ✅ Done — v2.2.0 | `settings.json` (`AppSettings`/`SettingsRepository`), ⚙ dialog with live preview, five palette-only themes (Amethyst stays the default), ? Help dialog with an About tab. See `ARCHITECTURE.md` §7 for how themes are layered. |
-| **Notes on scripts and groups** | ✅ Done — v2.4.0 | (?) badge with a hover tooltip; click to edit. Script notes in `eashell_data.json`, user group notes in `group_notes.json`, linked notes from `eashell.json`. See `ARCHITECTURE.md` §7c. |
+| **Notes on scripts and groups** | ✅ Done — v2.4.0 | A script's note is above its output, a group's behind a small page with a hover tooltip (v2.5.0; (?) badges before). Script notes in `eashell_data.json`, user group notes in `group_notes.json`, linked notes from `eashell.json`. See `ARCHITECTURE.md` §7c. |
 | **Linked projects (`eashell.json`) for AI agents** | ✅ Done — v2.3.0 | Explicitly linked project folders; their `eashell.json` is a live-reloading, read-only group. Chosen over an MCP server: works with every agent with zero setup. See `AI_AGENTS.md`, `ARCHITECTURE.md` §7b. |
 | **Interface languages** | ✅ Done — v2.2.0 | English (base) + Ukrainian via `ResourceBundle`; language picked in Settings, applied on restart. New language = one `.properties` file + one `Language` constant. See `ARCHITECTURE.md` §7a. |
-| **Persist window geometry** | ✅ Mostly done — v2.2.0 | Window size, position, maximized flag and `SplitPane` divider are saved to `settings.json` on close (toggle in Settings). **Not done:** expanded/collapsed groups — `ARCHITECTURE.md` §9's group-collapse-state gap is still open. |
-| **Keyboard shortcuts** | Partially done — v2.2.0 | Ctrl+N new, Ctrl+, settings, F1 help are in. Not done: Ctrl+F search (needs search first), Ctrl+W close tab, Ctrl+R run selected (there is no "selected" card yet). |
+| **Persist window geometry** | ✅ Mostly done — v2.2.0 | Window size, position, maximized flag and the list's width are saved to `settings.json` on close (toggle in Settings). **Not done:** expanded/collapsed groups — `ARCHITECTURE.md` §9's group-collapse-state gap is still open. |
+| **Keyboard shortcuts** | ✅ Done — v2.5.0 | Ctrl+N, Ctrl+, and F1 since v2.2.0; now F5 / Shift+F5, Ctrl+F, arrows, Enter, F2 and Delete too. |
 | **Per-script shell** | Not done | A `shell` field (`powershell` / `cmd` / `sh`) on `ScriptEntry`. Would help the stdin trap about PowerShell swallowing input (§2, trap 5) and is cheap to add — one branch in `ProcessRunner.run()`. |
 | **Per-script environment variables** | Partially done — v2.3.0 | `ScriptEntry.env` exists and `ProcessRunner` applies it; set via `eashell.json`'s `env`. Not yet editable for the user's own scripts in `ScriptDialog`. |
-| **Exit-code colouring** | Not done | Non-zero exit codes are currently plain text like everything else. A coloured tab title is enough; no output styling needed. |
+| **Exit-code colouring** | ✅ Done — v2.5.0 | A failed script is marked in the list, in its title and on the command that failed. |
 | **Export / import** | Not done | The file-location blocker ([`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 5) is fixed, so this is now trivial whenever it's wanted. |
 
 ---

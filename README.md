@@ -23,17 +23,20 @@ EAShell is a lightweight desktop application designed to simplify working with c
 
 - **🚀 Quick Script Execution** - Run multiple commands with a single click
 - **📁 Working Directory Support** - Execute scripts in specific folders
-- **🗂️ Script Groups** - Organize scripts into collapsible groups, with a one-click "run whole group" action
-- **⌨️ Interactive Input** - Answer a running process's prompts (e.g. `Read-Host`) from a stdin field under the console
-- **📟 Real-time Console Output** - Monitor execution in separate tabs, with progress-bar (`\r`) and ANSI-color noise cleaned up
+- **🗂️ Script Groups** - Organize scripts into collapsible groups, with a one-click "run the whole group" action
+- **🔎 Search** - Filter by name, group or command (Ctrl+F), or show only what is running
+- **⌨️ Interactive Input** - Answer a running process's prompts (e.g. `Read-Host`) from a field under the output
+- **📟 Real-time Output** - Every script keeps the output of its latest run: errors in red, clickable links, progress bars (`\r`) shown as one updating line. Scroll up and it stays where you are reading
+- **🚦 Honest results** - A command that exits with a code other than 0 is shown as failed, with the code, in the list and above the output
+- **🔁 Run, restart, stop** - Restart waits until the old processes are really gone; stopping a script, or closing the window, also ends everything the script started
 - **💾 Persistent, Crash-Safe Storage** - Scripts are saved under your user profile (`%USERPROFILE%\.eashell\`), written atomically, and recovered gracefully if the file ever gets corrupted
-- **🎨 Modern UI with themes** - Five built-in themes (Amethyst - the default, Midnight, Graphite, Emerald, and the light Daylight), switchable live from Settings
+- **🎨 Modern UI with themes** - Five built-in themes (Amethyst - the default, Midnight, Graphite, Emerald, and the light Daylight), previewed live in Settings
 - **🌐 English and Ukrainian interface** - Pick the language in Settings; adding another is one translation file
-- **⚙️ Settings** - Language, theme, console font size, line wrapping, delete confirmation, and remembered window size/position/divider
+- **⚙️ Settings** - Language, theme, console font size, line wrapping, delete confirmation, animation, and remembered window size and position
 - **🔗 Linked projects for AI agents** - Link a project folder and its `eashell.json` shows up as a live-reloading group: an AI agent (or you) writes the project's run/test/seed commands there and they appear instantly - see [docs/AI_AGENTS.md](docs/AI_AGENTS.md)
-- **❓ Notes** - A small (?) next to any script or group shows a note on hover - what a command is for, or in which order to start things. Hover a card or group header and click the faint (?) to add one
+- **📝 Notes** - Write down what a script is for or in which order to start a group. A script's note is shown above its output, a group's note when you point at the small page next to its name
 - **❔ Built-in help** - Getting started, keyboard shortcuts, known limits, and an About tab showing the version and data folder (F1)
-- **⚡ Multi-threaded** - Run multiple scripts simultaneously (up to 8 at once) without blocking
+- **⚡ Multi-threaded** - Run multiple scripts simultaneously (up to 8 at once, the rest wait their turn)
 - **📦 Standalone Windows build** - `scripts/package.ps1` produces a self-contained `.exe` that needs no Java installed
 - **🖥️ Cross-platform** - Works on Windows, Linux, and macOS
 
@@ -43,20 +46,9 @@ EAShell is a lightweight desktop application designed to simplify working with c
 
 ![Demo](src/main/resources/demo.png)
 
-```
-┌──────────────────────────────────────────────────────────┐
-│ ⚡ Shell  Running: 2      [+ NEW SCRIPT] [⏹ STOP ALL]   │
-├────────────────────┬─────────────────────────────────────┤
-│ Script List        │ 📟 CONSOLE                          │
-│ ┌────────────────┐ │ ┌─────────────────────────────────┐ │
-│ │ [ScriptCard 1] │ │ │ [Tab1] [Tab2]                   │ │
-│ │ [ScriptCard 2] │ │ │ >>> Executing: npm start        │ │
-│ │ [ScriptCard 3] │ │ │ Server running on port 3000...  │ │
-│ │ ...            │ │ │                                 │ │
-│ └────────────────┘ │ │ [⏹ STOP] [🗑 CLEAR]             │ │
-│                    │ └─────────────────────────────────┘ │
-└────────────────────┴─────────────────────────────────────┘
-```
+The list on the left is the navigation: it shows every script and how its latest run went. The
+right side is the selected script: its commands as a strip (done, running, failed, still to come),
+its output, and a field to answer the program while it runs.
 
 ---
 
@@ -125,47 +117,71 @@ mvn clean javafx:run
 
 ### Creating a Script
 
-1. Click the **[+ NEW SCRIPT]** button in the top bar
+1. Press **Add → New script** (Ctrl+N)
 2. Fill in the script details:
-    - **Name**: A descriptive name for your script
-    - **Working Directory**: The folder where commands should run
-    - **Group** *(optional)*: Pick an existing group or type a new one - scripts render under a
-      collapsible section per group, with an "Ungrouped" section for scripts without one
-    - **Commands**: One or more CLI commands to execute (one per line)
-3. Click **OK** (disabled until the name is filled in, the working directory exists, and there's
-   at least one command)
+    - **Name**: a descriptive name for your script
+    - **Folder**: where the commands run
+    - **Commands**: one or more CLI commands, one per line. They run in order, each line in a fresh
+      shell
+    - **Group** *(optional)*: pick an existing group or type a new one
+    - **Note** *(optional)*: shown above the script's output
+3. Press **Add script**. While something is missing the button is off, and the line above it says
+   what
 
 ### Running a Script
 
-1. Find your script in the left panel
-2. Click the **[▶ RUN]** button
-3. Monitor output in the console tab that opens on the right
+Press the triangle in the list, double-click the script, or select it and press **F5**. Select a
+script to see its output. The mark in front of its name tells how the latest run went:
 
-### Linking a project (eashell.json)
+| Mark | Meaning |
+| --- | --- |
+| lit pearl | running |
+| ring | waiting for its turn (8 run at once), or stopping |
+| check | every command exited with 0 |
+| cross | a command failed: it exited with another code, or could not start. The commands after it still run |
+| square | you stopped it |
 
-Click **[🔗 LINK PROJECT]** (Ctrl+L) and pick a project folder. Its `eashell.json` becomes a group
-of its own that updates the moment the file changes - ideal when an AI agent is building the
-project and keeps the commands (backend, frontend, seed, tests) up to date for you. Linked scripts
-are read-only in EAShell and never start by themselves. Format, JSON schema and a ready-to-paste
-note for your project's `CLAUDE.md`/`AGENTS.md`: **[docs/AI_AGENTS.md](docs/AI_AGENTS.md)**.
+- **Stop** ends the script and everything it started, like a dev server or a `node` child process.
+  **Stop all** is at the bottom of the list while something runs
+- **Restart** (the round arrow, or F5 while it runs) stops, waits and starts again
+- **Run a whole group**: the triangle next to the group's name
+- **Answer a prompt**: type into the field under the output and press Enter
+- **Closing the window stops everything that is running**
 
-### Notes
-
-Hover a script card or a group header and a faint **(?)** appears next to the name - click it to
-write a note (what the command does, when to run it, in which order to start a group). Once a note
-exists the (?) stays visible and shows the note on hover. Script notes are also in the EDIT dialog.
-Linked projects take their notes from `eashell.json` (`"note"` on the file or on a script).
+> Some programs exit with a code other than 0 even when all went well - `robocopy`, for one. They
+> are shown as failed; append `; exit 0` to such a command if that bothers you.
 
 ### Managing Scripts
 
-- **Edit**: Click the **[✎ EDIT]** button to modify a script
-- **Delete**: Click the **[✖ DELETE]** button to remove a script
-- **Stop**: Use **[⏹ STOP]** in the console tab or **[⏹ STOP ALL]** to terminate running scripts (this
-  also stops anything the script itself spawned, like a dev server or a `node` child process)
-- **Run a whole group**: Click the **[▶ RUN GROUP]** button in a group's header to run every script
-  in it
-- **Answer a prompt**: If a running command asks for input, type it into the field under the console
-  output and press Enter
+**Edit**, **Edit note**, **Open folder** and **Delete** are in the three-dot menu next to the
+script's name and in the right-click menu in the list. Deleting a running script stops it first.
+
+### Linking a project (eashell.json)
+
+Press **Add → Link a project** (Ctrl+L) and pick a project folder. Its `eashell.json` becomes a
+group of its own that updates the moment the file changes - ideal when an AI agent is building the
+project and keeps the commands (backend, frontend, seed, tests) up to date for you. Linked scripts
+are read-only in EAShell and never start by themselves. To unlink, use the three dots next to the
+group's name; the file stays. Format, JSON schema and a ready-to-paste note for your project's
+`CLAUDE.md`/`AGENTS.md`: **[docs/AI_AGENTS.md](docs/AI_AGENTS.md)**.
+
+### Notes
+
+A script's note is shown above its output; write it in **Edit** or **Edit note**. A group's note is
+behind the small page next to its name: point at it to read, click to edit. A group without one
+shows the page only while you point at the group. Linked projects take their notes from
+`eashell.json` (`"note"` on the file or on a script).
+
+### Keyboard
+
+| Key | Action |
+| --- | --- |
+| F5 / Shift+F5 | run (or restart) / stop the selected script |
+| Ctrl+F | find a script; Esc clears, ↓ goes to the list |
+| ↑ ↓, Enter | in the list: select, run or stop |
+| F2, Delete | in the list: edit, delete |
+| Ctrl+N, Ctrl+L | new script, link a project |
+| Ctrl+, / F1 | settings / help |
 
 ### Transferring Scripts
 
@@ -185,50 +201,45 @@ eashell/
 ├── src/main/java/com/eashell/
 │   ├── App.java                    # Application entry point (checks the single-instance lock)
 │   ├── Launcher.java               # Packaging-only entry point (jpackage/java -jar)
-│   ├── model/
-│   │   ├── ScriptEntry.java        # Script data model (id, name, group, workingDir, commands)
-│   │   └── ScriptRepository.java   # JSON persistence: atomic save, corrupt-file recovery, migration
+│   ├── model/                      # Scripts, linked projects, settings, notes + their JSON files
 │   ├── service/
-│   │   └── ProcessRunner.java      # Script execution engine, incl. stdin
+│   │   ├── ProcessRunner.java      # Runs a script's commands, incl. stdin and stopping
+│   │   ├── ScriptRun.java          # The latest run of one script: state, steps, output
+│   │   └── ConsoleBuffer.java      # The output as lines
 │   ├── ui/
-│   │   ├── MainWindow.java         # Main application window
-│   │   ├── components/
-│   │   │   ├── OutputPanel.java    # Console output panel
-│   │   │   ├── ScriptListPanel.java # Script list panel (grouped)
-│   │   │   └── TopBar.java         # Top navigation bar
-│   │   └── dialogs/
-│   │       ├── ScriptDialog.java   # Add/Edit script dialog
-│   │       └── DeleteConfirmDialog.java
-│   └── util/
-│       ├── Constants.java          # Application constants
-│       ├── StyleManager.java       # Style-class-name constants + widget factories
-│       └── SingleInstanceLock.java # Prevents two copies running at once
-├── src/main/resources/styles/app.css  # All colors and CSS rules
+│   │   ├── MainWindow.java         # Main window; the only mediator between the parts
+│   │   ├── components/             # ScriptListPanel + ScriptRow, ScriptPanel + CommandSteps, ConsoleView...
+│   │   └── dialogs/                # Script, note, settings, help, messages
+│   └── util/                       # Constants, translations, themes, paths, single-instance lock
+├── src/main/resources/
+│   ├── styles/app.css              # All colors and CSS rules; styles/themes/ = other palettes
+│   └── i18n/                       # UI text, one file per language
 ├── scripts/package.ps1             # Builds a self-contained app-image (see docs/PACKAGING.md)
 ├── pom.xml                         # Maven configuration
 └── %USERPROFILE%\.eashell\eashell_data.json  # Script storage (auto-generated, not in the repo)
 ```
 
+The full map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ---
 
 ## 🔧 Configuration
 
-### Settings (⚙ SETTINGS or Ctrl+,)
+### Settings (Ctrl+,)
 
 | Setting | Default |
 | --- | --- |
 | Language | English (also: Українська) - applied after a restart |
 | Theme | Amethyst |
-| Console font size | 12 |
+| Console font size | 13 |
 | Wrap long lines in the console | on |
 | Ask before deleting a script | on |
 | Remember window size and position | on |
+| Animate the running command | on |
 
 Theme, font size and wrapping preview live while the dialog is open; Cancel reverts them.
 Preferences are stored in `settings.json` next to `eashell_data.json` (never inside it) - deleting
 `settings.json` simply restores the defaults.
-
-Keyboard shortcuts: **Ctrl+N** new script · **Ctrl+,** settings · **F1** help.
 
 ### Adding an interface language
 
@@ -247,10 +258,9 @@ Keyboard shortcuts: **Ctrl+N** new script · **Ctrl+,** settings · **F1** help.
 
 The application includes optimized settings for output handling (see `Constants.java`, the
 authoritative source for these numbers):
-- UI update interval: 100ms
-- Buffer flush threshold: 4KB
-- Maximum output buffer: 10,000 characters per script
-- Concurrent scripts: up to 8 at once (further RUNs queue rather than piling up threads)
+- UI update interval: 50ms
+- Output kept: the last 5,000 lines of each script, until its next run
+- Concurrent scripts: up to 8 at once (the rest wait rather than piling up threads)
 
 ---
 
@@ -258,13 +268,11 @@ authoritative source for these numbers):
 
 Planned features for future releases:
 
-- [ ] **Enhanced UI/UX** - More polished interface with better visual feedback
 - [ ] **Script Timers** - Schedule scripts to run at specific times
 - [ ] **Performance Optimizations** - Improved memory usage and responsiveness
 - [ ] **Script Templates** - Pre-configured templates for common tasks
-- [ ] **Search & Filter** - Quickly find scripts in large collections
 - [ ] **Export/Import** - Advanced script sharing capabilities
-- [ ] **Environment Variables** - Support for custom environment variables per script
+- [ ] **Environment Variables** - Editing them for your own scripts (linked projects already have `env`)
 - [ ] **Command History** - Track execution history and outcomes
 
 ---
@@ -311,11 +319,12 @@ Contributions are welcome! Here's how you can help:
 - Verify the working directory exists and is accessible
 - Ensure PowerShell (Windows) or sh (Linux/macOS) is available
 - Check command syntax is correct for your operating system
+- Windows runs commands in Windows PowerShell 5.1: chain with `;`, not `&&`
 
 ### JSON file corruption
 - The app detects invalid JSON automatically: it renames the broken file to
-  `eashell_data.json.corrupt-<timestamp>` next to the real one, resets to an empty list, and shows an
-  alert explaining what happened - your scripts aren't silently lost, and the broken file is still
+  `eashell_data.json.corrupt-<timestamp>` next to the real one, resets to an empty list, and shows a
+  message explaining what happened - your scripts aren't silently lost, and the broken file is still
   there to inspect or recover data from by hand
 - Still worth backing up `%USERPROFILE%\.eashell\eashell_data.json` regularly
 

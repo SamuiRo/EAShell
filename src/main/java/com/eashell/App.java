@@ -2,13 +2,12 @@ package com.eashell;
 
 import com.eashell.model.SettingsRepository;
 import com.eashell.ui.MainWindow;
-import com.eashell.ui.dialogs.DialogButtons;
+import com.eashell.ui.dialogs.Dialogs;
 import com.eashell.util.I18n;
 import com.eashell.util.Language;
 import com.eashell.util.SingleInstanceLock;
 import javafx.application.Application;
 import javafx.application.Platform;
-import javafx.scene.control.Alert;
 import javafx.scene.image.Image;
 import javafx.stage.Stage;
 
@@ -36,7 +35,7 @@ public class App extends Application {
         Locale.setDefault(language.getLocale());
 
         if (!SingleInstanceLock.tryAcquire()) {
-            DialogButtons.messageBox(Alert.AlertType.WARNING, I18n.t("app.alreadyRunning")).showAndWait();
+            Dialogs.message(null, I18n.t("app.alreadyRunning.title"), I18n.t("app.alreadyRunning"));
             Platform.exit();
             return;
         }
@@ -54,7 +53,7 @@ public class App extends Application {
             e.printStackTrace();
         }
 
-        MainWindow mainWindow = new MainWindow(primaryStage);
+        MainWindow mainWindow = new MainWindow(primaryStage, getHostServices());
         mainWindow.show();
     }
 

@@ -45,7 +45,7 @@ class SettingsRepositoryTest {
         s.setConfirmDelete(false);
         s.setWindowGeometry(10, 20, 1200, 700);
         s.setWindowMaximized(true);
-        s.setDividerPosition(0.33);
+        s.setListWidth(333.0);
         repo.save(s);
 
         AppSettings loaded = new SettingsRepository(settingsFile()).load();
@@ -57,7 +57,7 @@ class SettingsRepositoryTest {
         assertTrue(loaded.hasWindowGeometry());
         assertEquals(1200, loaded.getWindowWidth());
         assertTrue(loaded.isWindowMaximized());
-        assertEquals(0.33, loaded.getDividerPosition());
+        assertEquals(333.0, loaded.getListWidth());
     }
 
     @Test
@@ -71,16 +71,38 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    void settingsOfVersion240AreKept() throws Exception {
+        Files.writeString(settingsFile(), "{ \"language\": \"uk\", \"theme\": \"EMERALD\", \"consoleFontSize\": 12, "
+                + "\"wrapConsoleText\": false, \"confirmDelete\": false, \"rememberWindow\": true, "
+                + "\"linkedProjects\": [\"C:\\\\work\\\\eashell.json\"], \"windowX\": 10.0, \"windowY\": 20.0, "
+                + "\"windowWidth\": 700.0, \"windowHeight\": 900.0, \"windowMaximized\": true, \"dividerPosition\": 0.4 }",
+                StandardCharsets.UTF_8);
+
+        AppSettings s = new SettingsRepository(settingsFile()).load();
+        assertEquals(Language.UKRAINIAN, s.getLanguage());
+        assertEquals(Theme.EMERALD, s.getTheme());
+        assertEquals(12, s.getConsoleFontSize());
+        assertFalse(s.isWrapConsoleText());
+        assertFalse(s.isConfirmDelete());
+        assertEquals(1, s.getLinkedProjects().size());
+        assertTrue(s.isWindowMaximized());
+        assertTrue(s.isAnimations()); // new since then, on by default
+        assertTrue(s.hasWindowGeometry());
+        assertEquals(Constants.MIN_WINDOW_WIDTH, s.getWindowWidth()); // 2.4.0 allowed narrower ones
+        assertEquals(900, s.getWindowHeight());
+    }
+
+    @Test
     void invalidValuesAreNormalized() throws Exception {
         Files.writeString(settingsFile(),
-                "{ \"theme\": \"NO_SUCH_THEME\", \"consoleFontSize\": 99, \"windowWidth\": 5, \"dividerPosition\": 3.0 }",
+                "{ \"theme\": \"NO_SUCH_THEME\", \"consoleFontSize\": 99, \"windowWidth\": 5, \"listWidth\": 9000.0 }",
                 StandardCharsets.UTF_8);
 
         AppSettings s = new SettingsRepository(settingsFile()).load();
         assertEquals(Theme.DEFAULT, s.getTheme());
         assertEquals(Constants.DEFAULT_CONSOLE_FONT_SIZE, s.getConsoleFontSize());
         assertNull(s.getWindowWidth());
-        assertNull(s.getDividerPosition());
+        assertNull(s.getListWidth());
     }
 
     @Test

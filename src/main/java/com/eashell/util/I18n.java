@@ -5,7 +5,7 @@ import java.util.MissingResourceException;
 import java.util.ResourceBundle;
 
 /**
- * Translated UI text: {@code I18n.t("card.run")}, {@code I18n.t("topbar.running", count)}.
+ * Translated UI text: {@code I18n.t("script.run")}, {@code I18n.t("list.running", count)}.
  *
  * Bundles are src/main/resources/i18n/messages[_code].properties, read as UTF-8 (the Java 9+
  * default for .properties bundles). A key missing from a translation falls back to the English

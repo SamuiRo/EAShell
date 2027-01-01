@@ -7,13 +7,11 @@ import com.eashell.model.ProjectFile.LinkedProject;
 import com.eashell.model.ScriptEntry;
 import com.eashell.model.ScriptRepository;
 import com.eashell.model.SettingsRepository;
-import com.eashell.service.ProcessRunner;
 import com.eashell.service.ProjectFileWatcher;
-import com.eashell.ui.components.OutputPanel;
+import com.eashell.service.ScriptRun;
 import com.eashell.ui.components.ScriptListPanel;
-import com.eashell.ui.components.TopBar;
-import com.eashell.ui.dialogs.DeleteConfirmDialog;
-import com.eashell.ui.dialogs.DialogButtons;
+import com.eashell.ui.components.ScriptPanel;
+import com.eashell.ui.dialogs.Dialogs;
 import com.eashell.ui.dialogs.HelpDialog;
 import com.eashell.ui.dialogs.NoteDialog;
 import com.eashell.ui.dialogs.ScriptDialog;
@@ -26,15 +24,14 @@ import com.eashell.util.StyleManager;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import javafx.animation.Animation;
+import javafx.animation.KeyFrame;
 import javafx.animation.PauseTransition;
+import javafx.animation.Timeline;
+import javafx.application.HostServices;
 import javafx.application.Platform;
-import javafx.beans.property.ReadOnlyIntegerWrapper;
 import javafx.scene.Scene;
-import javafx.scene.control.Alert;
-import javafx.scene.control.ButtonType;
 import javafx.scene.control.SplitPane;
-import javafx.scene.control.Tab;
-import javafx.scene.control.TextArea;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
@@ -50,41 +47,44 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
  * MAIN APPLICATION WINDOW
  *
- * Responsible for creating and managing the entire UI of the application.
- * Combines all components and handles all user actions.
+ * Creates the window, owns the data and the running processes, and is the only mediator
+ * between the components: they call back here and never know about each other.
  *
  * Window structure:
- * ┌──────────────────────────────────────────────────────────┐
- * │ TopBar: ⚡ Shell  Running: 2  [+ NEW] [⏹ STOP ALL] [⚙] [?] │ <- Top panel
- * ├────────────────────────┬─────────────────────────────────┤
- * │ ScriptListPanel        │ OutputPanel                     │
- * │ ┌────────────────────┐ │ ┌─────────────────────────────┐ │
- * │ │ [ScriptCard 1]     │ │ │ [Tab1] [Tab2]               │ │
- * │ │ [ScriptCard 2]     │ │ │ ┌─────────────────────────┐ │ │
- * │ │ [ScriptCard 3]     │ │ │ │ Console output          │ │ │
- * │ │ ...                │ │ │ │ ...                     │ │ │
- * │ └────────────────────┘ │ │ └─────────────────────────┘ │ │
- * │                        │ │ [⏹ STOP] [🗑 CLEAR]         │ │
- * │                        │ └─────────────────────────────┘ │
- * └────────────────────────┴─────────────────────────────────┘
- *         40%       |               60%
- *         Left      |               Right
- *         panel     |               panel
+ * ┌──────────────────┬──────────────────────────────────────────┐
+ * │ ScriptListPanel  │ ScriptPanel                              │
+ * │                  │                                          │
+ * │ [Find] [+ Add]   │ Web                [restart] [Stop] [⋯]  │
+ * │ ▾ Shop App       │ Running, 4:05   P:\shop-app\web          │
+ * │   API server     │ ( ✓ npm install )( npm run dev )         │
+ * │   Web  ──────────┘                                          │ <- the selected row runs
+ * │   Tests          ┌                                          │    into the panel
+ * │ ▾ Services       │ console output                           │
+ * │   Database       │ ...                                      │
+ * │ 2 running   ⚙ ?  │ [answer the program]                     │
+ * └──────────────────┴──────────────────────────────────────────┘
+ *    LIST_WIDTH px      everything else
+ *
+ * The list is the navigation: it shows every script's state, the panel shows one script - its
+ * commands, its latest run and that run's output.
  */
-public class MainWindow {
-    // Main JavaFX window
+public class MainWindow implements ScriptListPanel.Actions, ScriptPanel.Actions {
     private final Stage primaryStage;
+    private final HostServices hostServices;
 
     // Repository for saving/loading scripts from JSON file
     private final ScriptRepository repository;
@@ -92,14 +92,11 @@ public class MainWindow {
     // Notes for the user's own groups (group_notes.json); script notes live on ScriptEntry
     private final GroupNotesRepository groupNotes;
 
-    // Map of active or queued processes: script_id -> ProcessRunner (keyed by ScriptEntry.getId(),
-    // NOT the display name - see CLAUDE.md rule 2).
-    // ConcurrentHashMap because there can be concurrent access from different threads
-    private final Map<String, ProcessRunner> runningProcesses;
-
-    // runningProcesses.size() as an observable value for TopBar's "Running: N" label. Every
-    // mutation of the map happens on the FX thread and is followed by syncRunningCount().
-    private final ReadOnlyIntegerWrapper runningCount = new ReadOnlyIntegerWrapper(0);
+    // The latest run of every script started since EAShell was opened, finished ones included:
+    // script_id -> run (keyed by ScriptEntry.getId(), NOT the display name - see CLAUDE.md
+    // rule 2). FX thread only.
+    private final Map<String, ScriptRun> runs = new HashMap<>();
+    private final Set<String> restarting = new HashSet<>(); // start again once the stop is through
 
     // Thread pool for executing scripts in the background
     private final ExecutorService executorService;
@@ -116,23 +113,30 @@ public class MainWindow {
 
     // UI components
     private BorderPane root;                 // Scene root - carries the console-font-<n> class
-    private SplitPane splitPane;             // Left/right divider, remembered across runs
-    private ScriptListPanel scriptListPanel; // Left panel with script list
-    private OutputPanel outputPanel;         // Right panel with output
+    private ScriptListPanel listPanel;
+    private ScriptPanel scriptPanel;
+    private String selectedId;               // the script shown in scriptPanel
 
-    public MainWindow(Stage primaryStage) {
+    // Refreshes the elapsed times; plays only while something runs.
+    private final Timeline clock = new Timeline(new KeyFrame(javafx.util.Duration.seconds(1), e -> {
+        listPanel.tick();
+        scriptPanel.tick();
+    }));
+
+    public MainWindow(Stage primaryStage, HostServices hostServices) {
         this.primaryStage = primaryStage;
+        this.hostServices = hostServices;
         this.repository = new ScriptRepository();
         this.groupNotes = new GroupNotesRepository();
-        this.runningProcesses = new ConcurrentHashMap<>();
         this.settingsRepository = new SettingsRepository();
         this.settings = settingsRepository.load();
+        clock.setCycleCount(Animation.INDEFINITE);
 
         // Before anything is built, so every dialog opened later already uses the chosen theme.
         StyleManager.setTheme(settings.getTheme());
 
-        // Bounded so running a whole group of scripts can't spawn unlimited threads,
-        // OS processes and console tabs at once - excess runs just queue.
+        // Bounded so running a whole group of scripts can't spawn unlimited threads and
+        // OS processes at once - excess runs just wait.
         this.executorService = Executors.newFixedThreadPool(Constants.MAX_CONCURRENT_SCRIPTS, r -> {
             Thread t = new Thread(r);
             t.setDaemon(true); // Daemon threads terminate when the application closes
@@ -149,8 +153,7 @@ public class MainWindow {
     /**
      * WINDOW DISPLAY
      *
-     * Main method that creates the entire UI and shows the window.
-     * Called from main() when starting the application.
+     * Creates the entire UI and shows the window. Called once, when the application starts.
      */
     public void show() {
         primaryStage.setTitle(Constants.APP_TITLE // "EA Shell"
@@ -159,65 +162,36 @@ public class MainWindow {
         // Data file was invalid JSON and got reset - tell the user before anything else,
         // since otherwise an empty script list with no explanation looks like data loss.
         if (repository.wasDataFileCorrupt()) {
-            DialogButtons.messageBox(Alert.AlertType.WARNING,
-                    I18n.t("app.dataCorrupt", repository.getCorruptDataFileBackupPath())).showAndWait();
+            Dialogs.message(null, I18n.t("app.dataCorrupt.title"),
+                    I18n.t("app.dataCorrupt", repository.getCorruptDataFileBackupPath()));
         }
 
-        // === MAIN CONTAINER (BorderPane) ===
-        // Allows positioning elements: top, center, bottom, left, right
-        root = new BorderPane();
-        root.getStyleClass().add("app-root"); // Dark gradient background
+        // === LIST | SCRIPT ===
+        listPanel = new ScriptListPanel(this);
+        listPanel.setMinWidth(Constants.LIST_MIN_WIDTH);
+        listPanel.setMaxWidth(Constants.LIST_MAX_WIDTH);
+        scriptPanel = new ScriptPanel(this);
+        scriptPanel.setMinWidth(0);
+        SplitPane splitPane = new SplitPane(listPanel, scriptPanel);
+        SplitPane.setResizableWithParent(listPanel, false); // the window's extra width is the console's
 
-        // === TOP PANEL ===
-        TopBar topBar = new TopBar(
-                this::handleAddScript,      // Callback for "+ NEW SCRIPT" button
-                this::handleStopAll,        // Callback for "⏹ STOP ALL" button
-                this::handleOpenSettings,   // Callback for "⚙ SETTINGS" button
-                this::handleOpenHelp,       // Callback for "? HELP" button
-                runningCount.getReadOnlyProperty() // "Running: N", updated on every change
-        );
-        root.setTop(topBar); // Position at top
-
-        // === SPLIT PANEL (SplitPane) ===
-        // Allows resizing left/right sections by dragging the divider
-        // Styled via the .split-pane rule in app.css - SplitPane already carries that
-        // style class by default, nothing to add here.
-        splitPane = new SplitPane();
-
-        // === LEFT PANEL - SCRIPT LIST ===
-        scriptListPanel = new ScriptListPanel(
-                this::handleRunScript,      // Callback when "▶ RUN" is clicked
-                this::handleEditScript,     // Callback when "✎ EDIT" is clicked
-                this::handleDeleteScript,   // Callback when "✖ DELETE" is clicked
-                this::handleRunGroup,       // Callback when a group's "▶ RUN GROUP" is clicked
-                this::handleLinkProject,    // Callback for "🔗 LINK PROJECT"
-                this::handleUnlinkProject,  // Callback for a linked group's "UNLINK"
-                this::handleEditScriptNote, // Callback for a script card's (?) badge
-                this::handleEditGroupNote   // Callback for a group header's (?) badge
-        );
-
-        // === RIGHT PANEL - CONSOLE OUTPUT ===
-        outputPanel = new OutputPanel();
-
-        // Add panels to SplitPane
-        splitPane.getItems().addAll(scriptListPanel, outputPanel);
-
-        // Initial divider position: the remembered one, else 40% left / 60% right
-        boolean restoreDivider = settings.isRememberWindow() && settings.getDividerPosition() != null;
-        splitPane.setDividerPositions(restoreDivider
-                ? settings.getDividerPosition()
-                : Constants.SPLIT_PANE_DIVIDER_POSITION); // 0.4 = 40%
-
-        root.setCenter(splitPane); // Position in center
+        root = new BorderPane(splitPane);
+        root.getStyleClass().add("app-root");
 
         // === CREATE SCENE AND WINDOW ===
-        Scene scene = new Scene(root, Constants.WINDOW_WIDTH, Constants.WINDOW_HEIGHT); // 1400x800
+        Scene scene = new Scene(root, Constants.WINDOW_WIDTH, Constants.WINDOW_HEIGHT);
         // app.css + the active theme's palette, kept in sync whenever the theme changes
         StyleManager.attachStylesheets(scene);
         primaryStage.setScene(scene);
+        primaryStage.setMinWidth(Constants.MIN_WINDOW_WIDTH);
+        primaryStage.setMinHeight(Constants.MIN_WINDOW_HEIGHT);
         applyVisualSettings(settings);
         registerShortcuts(scene);
         restoreWindowGeometry();
+
+        // Nobody sees the light moving in a minimized window
+        primaryStage.iconifiedProperty().addListener((obs, was, is) ->
+                scriptPanel.setAnimated(settings.isAnimations() && !is));
 
         // Window close handler - remember geometry, then stop all processes
         primaryStage.setOnCloseRequest(e -> {
@@ -232,54 +206,134 @@ public class MainWindow {
             watchProject(file);
         }
 
-        // Load scripts from JSON file
         refreshScriptList();
-
-        // Show window
         primaryStage.show();
+
+        // A divider position is a fraction, so the width in pixels can only be turned into one
+        // once the window has its real size.
+        double listWidth = settings.isRememberWindow() && settings.getListWidth() != null
+                ? settings.getListWidth() : Constants.LIST_WIDTH;
+        splitPane.setDividerPositions(listWidth / splitPane.getWidth());
+        Platform.runLater(listPanel::focusList);
     }
 
     // =========================================================================
-    // USER ACTION HANDLERS
+    // SELECTING AND RUNNING
     // =========================================================================
 
-    /**
-     * ADD NEW SCRIPT
-     *
-     * Called when the "+ NEW SCRIPT" button in TopBar is clicked.
-     * Opens a dialog for entering new script data.
-     */
-    private void handleAddScript() {
-        // Show dialog and get Optional<ScriptEntry>
-        ScriptDialog.showAddDialog(repository.getAll()).ifPresent(entry -> {
-            repository.add(entry);        // Save to JSON
-            refreshScriptList();          // Update card list
-        });
+    @Override
+    public void select(ScriptEntry entry) {
+        selectedId = entry.getId();
+        listPanel.setSelected(selectedId);
+        scriptPanel.show(entry, runs.get(selectedId));
+    }
+
+    /** Run, or stop if it is running: the one button every script has. */
+    @Override
+    public void toggle(ScriptEntry entry) {
+        ScriptRun run = runs.get(entry.getId());
+        if (run != null && run.isActive()) {
+            restarting.remove(entry.getId());
+            run.stop();
+        } else {
+            start(entry);
+        }
     }
 
     /**
-     * EDIT SCRIPT
-     *
-     * Called when the "✎ EDIT" button on a script card is clicked.
-     * Opens a dialog with pre-filled data.
+     * Stop, then start again with the script as it is now (it may have been edited since). The
+     * second half happens in onRunChanged, when the old processes are really gone - a dev
+     * server started earlier would find its port still taken.
      */
-    private void handleEditScript(ScriptEntry entry) {
-        // Show edit dialog with existing data
-        ScriptDialog.showEditDialog(entry, repository.getAll()).ifPresent(newEntry -> {
-            repository.update(entry, newEntry); // Update in JSON
-            refreshScriptList();                // Update card list
-        });
+    @Override
+    public void restart(ScriptEntry entry) {
+        ScriptRun run = runs.get(entry.getId());
+        if (run != null && run.isActive()) {
+            restarting.add(entry.getId());
+            run.stop();
+        } else {
+            start(entry);
+        }
     }
 
     /**
-     * EDIT A SCRIPT'S NOTE
-     *
-     * Called from the (?) badge on a user script's card - a quicker path than the full edit
-     * dialog, which also has the note field. Keeps the id (rule 2) via ScriptEntry.copy().
+     * Starts a script. Its run is "waiting" until the bounded pool has a free thread for it -
+     * ProcessRunner itself reports the moment it really begins.
      */
-    private void handleEditScriptNote(ScriptEntry entry) {
+    private void start(ScriptEntry entry) {
+        ScriptRun run = runs.computeIfAbsent(entry.getId(), id -> {
+            ScriptRun fresh = new ScriptRun(id);
+            fresh.revisionProperty().addListener((obs, old, now) -> onRunChanged(fresh));
+            return fresh;
+        });
+        if (!run.isActive()) {
+            executorService.submit(run.prepare(entry));
+        }
+    }
+
+    /** Starts every script of a group that isn't running or waiting already. */
+    @Override
+    public void runGroup(List<ScriptEntry> entries) {
+        entries.forEach(this::start);
+    }
+
+    @Override
+    public void stopAll() {
+        restarting.clear();
+        runs.values().forEach(ScriptRun::stop);
+    }
+
+    private void onRunChanged(ScriptRun run) {
+        String id = run.getScriptId();
+        listPanel.updateRun(run);
+        if (id.equals(selectedId)) {
+            scriptPanel.update(run);
+        }
+        if (runs.values().stream().anyMatch(ScriptRun::isActive)) {
+            clock.play();
+        } else {
+            clock.stop();
+        }
+        if (!run.isActive()) {
+            boolean again = restarting.remove(id);
+            // After the current event: the run is still telling its listeners about this one.
+            Platform.runLater(() -> {
+                ScriptEntry entry = findEntry(id);
+                if (entry == null) {
+                    refreshScriptList(); // it was only listed because it was running
+                } else if (again) {
+                    start(entry);
+                }
+            });
+        }
+    }
+
+    // =========================================================================
+    // EDITING THE LIST
+    // =========================================================================
+
+    @Override
+    public void newScript() {
+        ScriptDialog.showAddDialog(primaryStage, repository.getAll()).ifPresent(entry -> {
+            repository.add(entry);
+            selectedId = entry.getId();
+            refreshScriptList();
+        });
+    }
+
+    @Override
+    public void edit(ScriptEntry entry) {
+        ScriptDialog.showEditDialog(primaryStage, entry, repository.getAll()).ifPresent(newEntry -> {
+            repository.update(entry, newEntry);
+            refreshScriptList();
+        });
+    }
+
+    /** A quicker path than the full edit dialog. Keeps the id (rule 2) via ScriptEntry.copy(). */
+    @Override
+    public void editNote(ScriptEntry entry) {
         if (entry.isLinked()) {
-            return; // linked notes come from eashell.json; their badge isn't editable anyway
+            return; // linked notes come from eashell.json
         }
         NoteDialog.show(primaryStage, I18n.t("note.header.script", entry.getName()), entry.getNote())
                 .ifPresent(note -> {
@@ -290,13 +344,9 @@ public class MainWindow {
                 });
     }
 
-    /**
-     * EDIT A GROUP'S NOTE
-     *
-     * Called from the (?) badge in a user group's header. group is ScriptEntry.group as
-     * stored (null = Ungrouped).
-     */
-    private void handleEditGroupNote(String group) {
+    /** @param group ScriptEntry.group as stored (null = Ungrouped) */
+    @Override
+    public void editGroupNote(String group) {
         String label = group == null ? I18n.t("scripts.ungrouped") : group;
         NoteDialog.show(primaryStage, I18n.t("note.header.group", label), groupNotes.get(group))
                 .ifPresent(note -> {
@@ -305,115 +355,43 @@ public class MainWindow {
                 });
     }
 
-    /**
-     * DELETE SCRIPT
-     *
-     * Called when the "✖ DELETE" button on a script card is clicked.
-     * Shows confirmation dialog before deletion.
-     */
-    private void handleDeleteScript(ScriptEntry entry) {
-        // Show confirmation dialog (unless turned off in Settings)
-        if (!settings.isConfirmDelete() || DeleteConfirmDialog.confirm(entry)) {
-            repository.remove(entry);    // Remove from JSON
-            refreshScriptList();         // Update card list
+    /** Asks first (unless turned off in Settings). A running script is stopped along the way. */
+    @Override
+    public void delete(ScriptEntry entry) {
+        ScriptRun run = runs.get(entry.getId());
+        boolean active = run != null && run.isActive();
+        if (!settings.isConfirmDelete() || Dialogs.confirm(primaryStage,
+                I18n.t("delete.header", entry.getName()),
+                I18n.t(active ? "delete.contentRunning" : "delete.content"),
+                I18n.t("script.delete"), true)) {
+            restarting.remove(entry.getId());
+            if (active) {
+                run.stop();
+            }
+            repository.remove(entry);
+            refreshScriptList();
         }
     }
 
-    /**
-     * RUN SCRIPT
-     *
-     * Called when the "▶ RUN" button on a script card is clicked.
-     *
-     * Algorithm:
-     * 1. Check if script is not already running
-     * 2. Create ProcessRunner
-     * 3. Create tab in OutputPanel
-     * 4. Submit ProcessRunner to the (bounded) executor
-     * 5. Mark the card queued (🟡) - ProcessRunner.run() itself fires the 🟢 "actually
-     *    running" update as its first action, once the pool has a free thread for it
-     */
-    private void handleRunScript(ScriptEntry entry) {
-        // Check if script is already running (or queued)
-        if (runningProcesses.containsKey(entry.getId())) {
-            DeleteConfirmDialog.showAlreadyRunning(); // Show warning
-            return;
+    @Override
+    public void openFolder(ScriptEntry entry) {
+        File folder = new File(entry.getWorkingDir());
+        if (folder.isDirectory()) {
+            hostServices.showDocument(folder.toURI().toString());
+        } else {
+            Dialogs.message(primaryStage, I18n.t("folder.missing"), entry.getWorkingDir());
         }
-
-        // === STEP 1: CREATE RUNNER ===
-        // Initially create ProcessRunner without outputArea and tab
-        ProcessRunner runner = new ProcessRunner(entry, null, null, this::updateScriptStatus);
-
-        // === STEP 2: CREATE TAB IN RIGHT PANEL ===
-        // Pass runner to outputPanel for tab creation
-        Tab outputTab = outputPanel.createOutputTab(
-                entry,
-                runner,  // Now passing the actual runner!
-                this::updateScriptStatus // Callback for updating card status
-        );
-
-        // === STEP 3: GET TEXTAREA FROM TAB ===
-        // Needed so ProcessRunner can write output to this area
-        TextArea outputArea = outputPanel.getOutputAreaFromTab(outputTab);
-
-        // === STEP 4: UPDATE RUNNER WITH CORRECT REFERENCES ===
-        runner.setOutputArea(outputArea); // Set where to write output
-        runner.setTab(outputTab);         // Set tab for updating title
-
-        // === STEP 5: SAVE RUNNER IN MAP ===
-        runningProcesses.put(entry.getId(), runner);
-        syncRunningCount();
-
-        // === STEP 6: MARK QUEUED ON CARD (⚫ -> 🟡) ===
-        // Not "running" yet - the bounded pool (MAX_CONCURRENT_SCRIPTS) may not have a free
-        // thread for it right away, and claiming 🟢 before a single command has actually
-        // started would be misleading (and would inflate "Running: N" for work not yet begun).
-        scriptListPanel.updateScriptQueuedStatus(entry.getId());
-
-        // === STEP 7: SUBMIT TO EXECUTOR ===
-        // ProcessRunner implements Runnable; excess submissions beyond the pool size queue here.
-        executorService.submit(runner);
     }
 
-    /**
-     * RUN A WHOLE GROUP
-     *
-     * Called when a group's "▶ RUN GROUP" button is clicked. Silently skips scripts that are
-     * already running (or queued) instead of firing handleRunScript's blocking "already
-     * running" dialog once per hit - that warning is the right behavior for an explicit
-     * single-card click, not for a bulk action over a whole group.
-     */
-    private void handleRunGroup(List<ScriptEntry> entries) {
-        entries.stream()
-                .filter(entry -> !runningProcesses.containsKey(entry.getId()))
-                .forEach(this::handleRunScript);
+    @Override
+    public void openLink(String url) {
+        hostServices.showDocument(url);
     }
 
-    /**
-     * STOP ALL SCRIPTS
-     *
-     * Called when the "⏹ STOP ALL" button in TopBar is clicked.
-     * Stops all active processes and updates statuses on cards.
-     */
-    private void handleStopAll() {
-        // Stop all processes
-        runningProcesses.values().forEach(ProcessRunner::stop);
-        runningProcesses.clear(); // Clear map
-        syncRunningCount();
-
-        // Update statuses on all cards (🟢 -> ⚫)
-        scriptListPanel.getStatusLabels().forEach((id, label) ->
-                StyleManager.setStoppedStatus(label)
-        );
-    }
-
-    /**
-     * OPEN SETTINGS
-     *
-     * Called from the "⚙ SETTINGS" button or Ctrl+,. The dialog previews visual changes
-     * live through applyVisualSettings; on Cancel the saved settings are re-applied, which
-     * undoes the preview.
-     */
-    private void handleOpenSettings() {
+    @Override
+    public void openSettings() {
+        // The dialog previews visual changes live through applyVisualSettings; on Cancel the
+        // saved settings are re-applied, which undoes the preview.
         SettingsDialog.show(primaryStage, settings, this::applyVisualSettings).ifPresentOrElse(edited -> {
             boolean languageChanged = edited.getLanguage() != settings.getLanguage();
             settings.applyPreferencesFrom(edited);
@@ -428,26 +406,35 @@ public class MainWindow {
                 Language picked = settings.getLanguage();
                 Language current = I18n.getLanguage();
                 I18n.setLanguage(picked);
-                Alert alert = DialogButtons.messageBox(Alert.AlertType.INFORMATION,
-                        I18n.t("settings.restart.content", picked.toString()));
-                alert.setHeaderText(I18n.t("settings.restart.title"));
-                alert.initOwner(primaryStage);
-                I18n.setLanguage(current);
-                alert.showAndWait();
+                String title = I18n.t("settings.restart.title");
+                String content = I18n.t("settings.restart.content", picked.toString());
+                try {
+                    Dialogs.message(primaryStage, title, content);
+                } finally {
+                    I18n.setLanguage(current);
+                }
             }
         }, () -> applyVisualSettings(settings));
     }
 
+    @Override
+    public void openHelp() {
+        HelpDialog.show(primaryStage);
+    }
+
+    // =========================================================================
+    // LINKED PROJECTS
+    // =========================================================================
+
     /**
-     * LINK A PROJECT
-     *
-     * Called from "🔗 LINK PROJECT" or Ctrl+L. The user picks a project folder; its
+     * The user picks a project folder; its
      * eashell.json becomes a read-only group that live-reloads. If the folder has no
      * eashell.json yet, offers to create an empty one (with the $schema reference, so an AI
      * agent or an editor knows the format) - the usual first step before asking an agent to
      * fill it in.
      */
-    private void handleLinkProject() {
+    @Override
+    public void linkProject() {
         DirectoryChooser chooser = new DirectoryChooser();
         chooser.setTitle(I18n.t("project.link.chooserTitle"));
         File dir = chooser.showDialog(primaryStage);
@@ -457,26 +444,19 @@ public class MainWindow {
         Path file = dir.toPath().resolve(ProjectFile.FILE_NAME).toAbsolutePath().normalize();
 
         if (linkedProjects.containsKey(file)) {
-            DialogButtons.messageBox(Alert.AlertType.INFORMATION,
-                    I18n.t("project.alreadyLinked", file.toString())).showAndWait();
+            Dialogs.message(primaryStage, I18n.t("project.alreadyLinked"), file.toString());
             return;
         }
 
         if (!Files.exists(file)) {
-            ButtonType create = DialogButtons.ok();
-            Alert ask = new Alert(Alert.AlertType.CONFIRMATION,
-                    I18n.t("project.create.content", file.toString()), create, DialogButtons.cancel());
-            ask.setTitle(Constants.APP_TITLE);
-            ask.setHeaderText(I18n.t("project.create.header"));
-            ask.initOwner(primaryStage);
-            if (ask.showAndWait().orElse(null) != create) {
+            if (!Dialogs.confirm(primaryStage, I18n.t("project.create.header"),
+                    I18n.t("project.create.content", file.toString()), I18n.t("project.create.button"), false)) {
                 return;
             }
             try {
                 Files.writeString(file, starterProjectFile(dir.getName()), StandardCharsets.UTF_8);
             } catch (IOException e) {
-                DialogButtons.messageBox(Alert.AlertType.ERROR,
-                        I18n.t("project.error.create", e.getMessage())).showAndWait();
+                Dialogs.message(primaryStage, I18n.t("project.error.create"), String.valueOf(e.getMessage()));
                 return;
             }
         }
@@ -489,12 +469,12 @@ public class MainWindow {
     }
 
     /**
-     * UNLINK A PROJECT
-     *
      * Removes the group from the list and stops watching the file - the file itself is left
-     * untouched. Scripts of that project that are still running keep running in their tabs.
+     * untouched. Scripts of that project that are still running stay listed until
+     * they end.
      */
-    private void handleUnlinkProject(Path file) {
+    @Override
+    public void unlinkProject(Path file) {
         settings.getLinkedProjects().remove(file.toString());
         settingsRepository.save(settings);
         linkedProjects.remove(file);
@@ -575,47 +555,49 @@ public class MainWindow {
         return new GsonBuilder().setPrettyPrinting().create().toJson(root) + System.lineSeparator();
     }
 
-    /**
-     * OPEN HELP
-     *
-     * Called from the "? HELP" button or F1.
-     */
-    private void handleOpenHelp() {
-        HelpDialog.show(primaryStage);
-    }
+    // =========================================================================
+    // WINDOW
+    // =========================================================================
 
     /**
-     * APPLY VISUAL SETTINGS
-     *
-     * Theme, console font size and line wrapping. Used both for the saved settings and for
-     * the Settings dialog's not-yet-saved live preview.
+     * Theme, console font size, line wrapping and animation. Used both for the saved settings
+     * and for the Settings dialog's not-yet-saved live preview.
      */
     private void applyVisualSettings(AppSettings s) {
         StyleManager.setTheme(s.getTheme());
         root.getStyleClass().removeIf(c -> c.startsWith(Constants.CONSOLE_FONT_CLASS_PREFIX));
         root.getStyleClass().add(Constants.CONSOLE_FONT_CLASS_PREFIX + s.getConsoleFontSize());
-        outputPanel.setWrapText(s.isWrapConsoleText());
+        scriptPanel.setWrapText(s.isWrapConsoleText());
+        scriptPanel.setAnimated(s.isAnimations() && !primaryStage.isIconified());
     }
 
     /**
-     * KEYBOARD SHORTCUTS
-     *
-     * Ctrl+N new script, Ctrl+, settings, F1 help, Ctrl+L link project. Keep HelpContent.shortcuts() in sync.
+     * Keyboard shortcuts. Ctrl+N and Ctrl+L live on the Add menu's items (ScriptListPanel), the
+     * list's own keys too. Keep HelpContent.shortcuts() in sync.
      */
     private void registerShortcuts(Scene scene) {
-        scene.getAccelerators().put(
-                new KeyCodeCombination(KeyCode.N, KeyCombination.SHORTCUT_DOWN), this::handleAddScript);
-        scene.getAccelerators().put(
-                new KeyCodeCombination(KeyCode.COMMA, KeyCombination.SHORTCUT_DOWN), this::handleOpenSettings);
-        scene.getAccelerators().put(
-                new KeyCodeCombination(KeyCode.F1), this::handleOpenHelp);
-        scene.getAccelerators().put(
-                new KeyCodeCombination(KeyCode.L, KeyCombination.SHORTCUT_DOWN), this::handleLinkProject);
+        Map<KeyCombination, Runnable> keys = scene.getAccelerators();
+        keys.put(new KeyCodeCombination(KeyCode.F, KeyCombination.SHORTCUT_DOWN), listPanel::focusSearch);
+        keys.put(new KeyCodeCombination(KeyCode.COMMA, KeyCombination.SHORTCUT_DOWN), this::openSettings);
+        keys.put(new KeyCodeCombination(KeyCode.F1), this::openHelp);
+        // F5 starts and restarts, Shift+F5 stops - as in most editors.
+        keys.put(new KeyCodeCombination(KeyCode.F5), () -> withSelected(this::restart));
+        keys.put(new KeyCodeCombination(KeyCode.F5, KeyCombination.SHIFT_DOWN), () -> withSelected(entry -> {
+            ScriptRun run = runs.get(entry.getId());
+            if (run != null && run.isActive()) {
+                toggle(entry);
+            }
+        }));
+    }
+
+    private void withSelected(Consumer<ScriptEntry> action) {
+        ScriptEntry entry = findEntry(selectedId);
+        if (entry != null) {
+            action.accept(entry);
+        }
     }
 
     /**
-     * RESTORE WINDOW GEOMETRY
-     *
      * Size always comes back if remembered; position only if it still lands on a connected
      * screen (a monitor unplugged since last time would otherwise open the window off-screen).
      */
@@ -638,8 +620,6 @@ public class MainWindow {
     }
 
     /**
-     * SAVE WINDOW STATE
-     *
      * Called on window close. While maximized the stage reports the maximized bounds, so the
      * last normal geometry is kept as-is and only the maximized flag is updated - that way
      * un-maximizing after the next start returns to the size the user actually chose.
@@ -653,88 +633,66 @@ public class MainWindow {
             settings.setWindowGeometry(primaryStage.getX(), primaryStage.getY(),
                     primaryStage.getWidth(), primaryStage.getHeight());
         }
-        double[] dividers = splitPane.getDividerPositions();
-        if (dividers.length > 0) {
-            settings.setDividerPosition(dividers[0]);
-        }
+        settings.setListWidth(listPanel.getWidth());
         settingsRepository.save(settings);
     }
 
     /**
-     * UPDATE SCRIPT STATUS ON CARD
-     *
-     * Called when:
-     * - Script starts (running = true)
-     * - Script finishes (running = false)
-     * - User closes tab (running = false)
-     *
-     * @param scriptId - stable script id (ScriptEntry.getId()), not the display name
-     * @param running - whether script is running
-     */
-    private void updateScriptStatus(String scriptId, boolean running) {
-        // Update UI in JavaFX main thread
-        Platform.runLater(() -> {
-            // Update status indicator on card (⚫/🟢)
-            scriptListPanel.updateScriptStatus(scriptId, running);
-
-            // If script stopped - remove from active processes map
-            if (!running) {
-                runningProcesses.remove(scriptId);
-                syncRunningCount();
-            }
-        });
-    }
-
-    /** Publishes runningProcesses.size() to TopBar. FX thread only. */
-    private void syncRunningCount() {
-        runningCount.set(runningProcesses.size());
-    }
-
-    /**
-     * UPDATE SCRIPT CARD LIST
-     *
-     * Loads all scripts from JSON file and displays them as cards.
-     * Called after adding/editing/deleting a script.
+     * Rebuilds the list and keeps the selection: the same script if it is still there, else the
+     * first one. Scripts that are running but no longer in any list (their project was
+     * unlinked, or their entry was removed from eashell.json) stay listed until they end, or
+     * there would be no way left to stop them.
      */
     private void refreshScriptList() {
-        scriptListPanel.refresh(repository.getAll(), new ArrayList<>(linkedProjects.values()), groupNotes.getAll());
+        List<ScriptEntry> orphans = runs.values().stream()
+                .filter(ScriptRun::isActive)
+                .filter(run -> findEntry(run.getScriptId()) == null)
+                .map(ScriptRun::getEntry)
+                .toList();
+        listPanel.refresh(repository.getAll(), new ArrayList<>(linkedProjects.values()), orphans,
+                groupNotes.getAll(), runs);
 
-        // refresh() rebuilds every card from scratch, so freshly built cards start
-        // stopped even for scripts that are still running (or queued) - reapply the
-        // authoritative state from runningProcesses. isRunning() is false for a runner that's
-        // been submitted but not yet dequeued by the bounded pool (process is still null).
-        runningProcesses.forEach((id, runner) -> {
-            if (runner.isRunning()) {
-                scriptListPanel.updateScriptStatus(id, true);
-            } else {
-                scriptListPanel.updateScriptQueuedStatus(id);
-            }
-        });
+        ScriptEntry selected = findEntry(selectedId);
+        if (selected == null) {
+            selected = orphans.stream().filter(e -> e.getId().equals(selectedId)).findFirst().orElse(null);
+        }
+        if (selected == null) {
+            selected = findEntry(listPanel.firstScriptId());
+        }
+        if (selected == null) { // the filter hides them all, which isn't the same as having none
+            selected = allEntries().findFirst().orElse(orphans.isEmpty() ? null : orphans.get(0));
+        }
+        if (selected != null) {
+            select(selected);
+        } else {
+            selectedId = null;
+            scriptPanel.show(null, null);
+        }
+    }
+
+    private ScriptEntry findEntry(String id) {
+        return allEntries().filter(entry -> entry.getId().equals(id)).findFirst().orElse(null);
+    }
+
+    private Stream<ScriptEntry> allEntries() {
+        return Stream.concat(repository.getAll().stream(),
+                linkedProjects.values().stream().flatMap(p -> p.scripts().stream()));
     }
 
     /**
-     * CLEANUP RESOURCES ON APPLICATION CLOSE
-     *
-     * Called when user closes the window.
-     * Stops all processes and shuts down thread pool.
+     * Called when the user closes the window: stops all processes and shuts the pool down.
      */
     private void cleanup() {
-        // Stop all active scripts
-        handleStopAll();
+        stopAll();
+        clock.stop();
 
         if (projectWatcher != null) {
             projectWatcher.close();
         }
 
-        // Shut down thread pool
         executorService.shutdownNow();
-
         try {
-            // Wait maximum 5 seconds for all threads to terminate
-            executorService.awaitTermination(
-                    Constants.EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS,
-                    TimeUnit.SECONDS
-            );
+            executorService.awaitTermination(Constants.EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         }

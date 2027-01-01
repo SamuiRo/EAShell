@@ -1,607 +1,1156 @@
 /*
  * EAShell application stylesheet.
  *
- * Colors live once, as custom properties on .root, and every rule below references them -
- * this is the single source of truth the old data:text/css, string (built by concatenating
- * Java constants) never had. StyleManager.java no longer holds color literals; it only keeps
- * the style-class-name constants used to pick which rule below applies (e.g. BTN_DANGER).
+ * Colors live once per theme, as custom properties on .root, and every rule below references
+ * them. The .root block here IS the default "Amethyst" palette, taken from the app's icon:
+ * mother-of-pearl on aubergine. The other themes live in styles/themes/*.css, are layered after
+ * this file and redefine only these properties, never a rule. So a new rule must take its
+ * colors from a property, never a literal, or it won't follow the theme. (The one exception is
+ * the theme pictures in Settings, at the end: they show all the palettes at once.)
  *
- * Themes: the .root block below IS the default "Amethyst" palette. Other themes live in
- * styles/themes/*.css and are layered after this file; each one redefines only these
- * custom properties, never a rule. So a new rule must take its colors from a property here,
- * never a literal, or it won't follow the theme.
+ * Roles:
+ *   -bg / -sheet      the list / the selected script. The selected row has the sheet's color
+ *                     and runs into it, so these two must differ visibly.
+ *   -console          under the program's output, the deepest (in Daylight: the whitest)
+ *   -pearl-1..4       mother-of-pearl, light to deep. It means "alive": what runs now and what
+ *                     starts it. Nothing else may use it.
+ *   -pearl-shine      the highlight on the small pearl
+ *   -fail             went wrong, or destroys something. Nothing else may use it.
  */
 
 .root {
-    -surface-base: #1a1425;
-    -surface-console: #0d0a12;
-    -surface-panel-top: #2D1B3D;
-    -surface-panel-bottom: #120e1a;
-    -card-surface: #4A2C5E;
-    -card-surface-hover: #6B4A8C;
-    -dialog-surface-top: #2d2139;
+    -bg: #190b26;
+    -sheet: #28143c;
+    -raised: #372050;
+    -raised-hover: #452b62;
+    -console: #0e0617;
+    -line: #3b2454;
+    -hover: rgba(214, 190, 245, 0.07);
 
-    -border-default: #4a3960;
-    -border-focus: #8b6bb8;
-    -border-card: #B794D4;
-    -border-card-hover: #7DD3E8;
-    -border-tab: #4A3B5A;
+    -text: #f2ebf9;
+    -text-2: #bcabd0;
+    -text-3: #9a88b1;
+    -text-console: #ddd3e8;
+    -selection: #54347f;
 
-    -text-primary: #e8dff5;
-    -text-secondary: #b8a4e8;
-    -text-muted: #7a6b8f;
-    -text-accent: #d4af37;
-    -text-console: #7DD3E8;
-    -text-header: #F5E6FF;
-    -text-header-accent: #FFD68A;
-    -text-panel-header: #E291B5;
+    -pearl-1: #fdf8fb;
+    -pearl-2: #c6efe3;
+    -pearl-3: #d3bff8;
+    -pearl-4: #a985e6;
+    -pearl-shine: -pearl-1;
+    -on-pearl: #24103b;
 
-    -accent-primary-top: #B794D4;
-    -accent-primary-bottom: #E291B5;
-    -accent-flat: #B794D4;
-    -accent-danger: #FF6B9D;
-    -accent-neutral: transparent;
-    -accent-small-hover: derive(#7DD3E8, 20%);
+    -done: #3d255a;
+    -fail: #ff8a9c;
+    -fail-surface: #4d1833;
+    -warn: #efc67f;
+    -link: #a5e0d5;
+    -focus: #a985e6;
+    -shadow: rgba(5, 0, 12, 0.55);
 
-    -bg-gradient-top: #1A0B2E;
-    -bg-gradient-bottom: #2D1B3D;
+    -fx-font-family: 'Segoe UI';
+    -fx-font-size: 13px;
 
-    /* Text drawn on a filled accent/danger button (neutral buttons use -text-primary). */
-    -text-on-accent: #e8dff5;
-    -title-gradient-start: #7DD3E8;
-    -title-gradient-end: #E291B5;
-    -top-bar-surface: rgba(45, 27, 61, 0.9);
-    -tab-surface: #3A294A;
-    -border-split: #000000;
-    -divider-hover: #7A5B9A;
-
-    /* Effects. Alpha has to be baked in - JavaFX CSS can't fade a looked-up color. */
-    -shadow: rgba(0, 0, 0, 0.4);
-    -shadow-soft: rgba(0, 0, 0, 0.3);
-    -glow: rgba(125, 211, 232, 0.5);
-    -glow-soft: rgba(125, 211, 232, 0.3);
-    -glow-accent: rgba(157, 123, 216, 0.45);
-    -glow-warm: rgba(226, 145, 181, 0.4);
+    /* What JavaFX's own stylesheet derives its colors from. */
+    -fx-base: -sheet;
+    -fx-background: -sheet;
+    -fx-control-inner-background: -raised;
+    -fx-accent: -selection;
+    -fx-selection-bar: -selection;
+    -fx-selection-bar-non-focused: -selection;
+    -fx-focus-color: -focus;
+    -fx-faint-focus-color: transparent;
+    -fx-text-base-color: -text;
+    -fx-text-inner-color: -text;
+    -fx-text-background-color: -text;
 }
 
-/* === App shell === */
+.label {
+    -fx-text-fill: -text;
+}
+
+/* === Window === */
 
 .app-root {
-    -fx-background-color: linear-gradient(to bottom, -bg-gradient-top, -bg-gradient-bottom);
-}
-
-.top-bar {
-    -fx-background-color: -top-bar-surface;
-    -fx-padding: 20;
-    -fx-border-color: -border-card;
-    -fx-border-width: 0 0 1 0;
-    -fx-effect: dropshadow(gaussian, -glow-soft, 10, 0, 0, 5);
-}
-
-.app-title {
-    -fx-font-size: 28px;
-    -fx-font-weight: bold;
-    -fx-text-fill: linear-gradient(to right, -title-gradient-start, -title-gradient-end);
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-    -fx-effect: dropshadow(gaussian, -glow, 5, 0, 0, 0);
-}
-
-.status-label {
-    -fx-text-fill: -text-header-accent;
-    -fx-font-size: 14px;
-    -fx-font-weight: 500;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-}
-
-/* Shared by ScriptListPanel and OutputPanel - both used the exact same gradient before. */
-.side-panel {
-    -fx-background-color: linear-gradient(to bottom, -surface-panel-top, -surface-panel-bottom);
-    -fx-background-radius: 12;
-}
-
-/* Shared by both panel headers ("SCRIPTS" / "CONSOLE"). */
-.panel-header {
-    -fx-background-color: -surface-panel-top;
-    -fx-text-fill: -text-panel-header;
-    -fx-font-size: 18px;
-    -fx-font-weight: 600;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-}
-
-.empty-list-label {
-    -fx-text-fill: -text-muted;
-    -fx-font-size: 14px;
-    -fx-text-alignment: center;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-}
-
-.group-header-label {
-    -fx-text-fill: -text-accent;
-    -fx-font-size: 15px;
-    -fx-font-weight: 700;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-}
-
-.form-label {
-    -fx-text-fill: -text-secondary;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-    -fx-font-weight: 500;
-}
-
-/* === Script card === */
-
-.script-card {
-    -fx-background-color: -card-surface;
-    -fx-background-radius: 2;
-    -fx-border-color: -border-card;
-    -fx-border-radius: 2;
-    -fx-border-width: 1;
-    -fx-effect: dropshadow(gaussian, -shadow, 8, 0, 0, 4);
-}
-
-.script-card:hover {
-    -fx-background-color: -card-surface-hover;
-    -fx-border-color: -border-card-hover;
-    -fx-effect: dropshadow(gaussian, -glow, 12, 0, 0, 6);
-    -fx-cursor: hand;
-}
-
-.script-card-title {
-    -fx-text-fill: -text-header;
-    -fx-font-size: 16px;
-    -fx-font-weight: 600;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-}
-
-.script-card-path {
-    -fx-text-fill: -text-muted;
-    -fx-font-size: 11px;
-    -fx-font-style: italic;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-}
-
-.script-card-command {
-    -fx-text-fill: -text-secondary;
-    -fx-font-size: 12px;
-    -fx-font-family: 'Consolas', 'Courier New', monospace;
-}
-
-.status-running {
-    -fx-text-fill: -text-header-accent;
-}
-
-.status-queued {
-    -fx-text-fill: -text-accent;
-}
-
-.status-stopped {
-    -fx-text-fill: -text-muted;
-}
-
-/* === Buttons ===
- * Role classes (btn-primary/btn-accent/btn-neutral/btn-danger) are combined with a size
- * class (btn-small/btn-large) by StyleManager's factory methods. Hover previously replaced
- * the whole inline style with a fixed color/scale regardless of role - preserved here as-is,
- * so every small button shares one hover look and every large button shares another.
- */
-
-.btn-small, .btn-large {
-    -fx-text-fill: -text-primary;
-    -fx-font-weight: 600;
-    -fx-background-radius: 2;
-    -fx-cursor: hand;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-}
-
-.btn-small {
-    -fx-font-size: 10px;
-    -fx-padding: 6 12;
-    -fx-border-radius: 2;
-    -fx-border-color: -border-card;
-    -fx-effect: dropshadow(gaussian, -shadow-soft, 4, 0.4, 0, 1);
-}
-
-.btn-small:hover {
-    -fx-background-color: -accent-small-hover;
-    -fx-effect: dropshadow(gaussian, -glow-accent, 6, 0.6, 0, 1);
-}
-
-.btn-large {
-    -fx-font-size: 12px;
-    -fx-padding: 10 20;
-    -fx-effect: dropshadow(gaussian, -glow-warm, 6, 0, 0, 3);
-}
-
-.btn-large:hover {
-    -fx-background-color: linear-gradient(to bottom, -accent-primary-bottom, -accent-primary-top);
-    -fx-scale-x: 1.05;
-    -fx-scale-y: 1.05;
-    -fx-effect: dropshadow(gaussian, -glow, 10, 0, 0, 5);
-}
-
-.btn-primary {
-    -fx-background-color: linear-gradient(to bottom, -accent-primary-top, -accent-primary-bottom);
-    -fx-text-fill: -text-on-accent;
-}
-
-.btn-accent {
-    -fx-background-color: -accent-flat;
-    -fx-text-fill: -text-on-accent;
-}
-
-.btn-neutral {
-    -fx-background-color: -accent-neutral;
-}
-
-/* Both hover rules above paint a filled accent background, so the label switches to the
- * on-accent color too (identical to -text-primary in the default palette - a no-op there,
- * but needed for a light theme, where -text-primary is dark). */
-.btn-neutral:hover {
-    -fx-text-fill: -text-on-accent;
-}
-
-.btn-danger {
-    -fx-background-color: -accent-danger;
-    -fx-text-fill: -text-on-accent;
-}
-
-/* Square-ish icon buttons in the top bar (Settings / Help). */
-.btn-icon {
-    -fx-padding: 10 14;
-}
-
-/* btn-neutral is transparent, and .btn-large has no border of its own (unlike .btn-small) -
- * without this, a large neutral button (the dialog's Cancel) would be invisible but for its
- * text. Scoped to this exact combination so the small Browse/EDIT/CLEAR buttons - already
- * bordered via .btn-small - and the other large buttons (colored, so already visible) are
- * untouched. */
-.btn-large.btn-neutral {
-    -fx-border-color: -border-card;
-    -fx-border-width: 1;
-    -fx-border-radius: 2;
-}
-
-/* === Dialog and form fields ===
- * .text-field / .text-area / .combo-box are JavaFX's own default style classes, applied
- * automatically - no getStyleClass().add(...) call is needed for them in Java.
- */
-
-.app-dialog {
-    -fx-background-color: linear-gradient(to bottom, -dialog-surface-top, -surface-base);
-    -fx-background-radius: 12;
-    -fx-border-color: -border-focus;
-    -fx-border-width: 1;
-    -fx-border-radius: 12;
-}
-
-/* The header-panel (icon + header text above the form) and the built-in OK/Cancel buttons
- * were never styled even before this migration - always plain default Modena. Scoped to
- * .app-dialog specifically so plain Alert dialogs (DeleteConfirmDialog, corrupt-file
- * warning) keep their untouched default look. */
-.dialog-pane.app-dialog > .header-panel {
-    -fx-background-color: -surface-panel-top;
-}
-
-.dialog-pane.app-dialog > .header-panel .label {
-    -fx-text-fill: -text-header;
-    -fx-font-size: 14px;
-}
-
-.text-field, .combo-box {
-    -fx-background-color: -surface-base;
-    -fx-border-color: -border-default;
-    -fx-border-radius: 2;
-    -fx-background-radius: 2;
-    -fx-padding: 8;
-    -fx-text-fill: -text-console;
-    -fx-prompt-text-fill: -text-muted;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-}
-
-.text-area {
-    -fx-control-inner-background: -surface-base;
-    -fx-border-color: -border-default;
-    -fx-border-radius: 2;
-    -fx-background-radius: 2;
-    -fx-text-fill: -text-console;
-    -fx-prompt-text-fill: -text-muted;
-    -fx-font-family: 'Consolas', 'Courier New', monospace;
-}
-
-.text-field:focused, .text-area:focused, .combo-box:focused {
-    -fx-border-color: -border-focus;
-    -fx-effect: dropshadow(gaussian, -glow-accent, 8, 0.5, 0, 0);
-}
-
-.tab-content-box {
-    -fx-background-color: -surface-base;
-    -fx-background-radius: 8;
-}
-
-.output-area {
-    -fx-control-inner-background: -surface-console;
-    -fx-background-color: -surface-console;
-    -fx-text-fill: -text-console;
-    -fx-font-family: 'Consolas', 'Courier New', monospace;
-    -fx-font-size: 12px;
-    -fx-border-color: -border-default;
-    -fx-border-radius: 2;
-    -fx-background-radius: 2;
-}
-
-/* === Stock control chrome ===
- * These target JavaFX's own default style classes (scroll-pane, tab-pane, text-area,
- * split-pane, titled-pane, combo-box), which is why pseudo-classes and sub-structures here
- * were never reachable through setStyle() on the control itself.
- */
-
-.scroll-pane, .scroll-pane .viewport, .scroll-pane .content {
-    -fx-background: transparent;
-    -fx-background-color: transparent;
-}
-
-.scroll-bar {
-    -fx-background-color: transparent;
-}
-
-.scroll-bar .thumb {
-    -fx-background-color: -border-default;
-    -fx-background-radius: 6;
-}
-
-.scroll-bar .thumb:hover {
-    -fx-background-color: -border-focus;
-}
-
-.tab-pane {
-    -fx-background-color: -surface-panel-top;
-    -fx-background-insets: 0;
-    -fx-padding: 0;
-    -fx-border-color: -border-tab;
-    -fx-border-radius: 2;
-    -fx-background-radius: 2;
-    -fx-tab-min-width: 100px;
-    -fx-tab-min-height: 30px;
-}
-
-.tab-pane .tab-header-area {
-    -fx-background-color: -surface-panel-top;
-    -fx-padding: 0 0 0 5px;
-}
-
-.tab-pane .tab-header-background {
-    -fx-background-color: -surface-panel-top;
-}
-
-.tab-pane .tab-content-area {
-    -fx-background-color: -surface-panel-top;
-}
-
-.tab-pane .tab {
-    -fx-background-color: -tab-surface;
-    -fx-border-color: -border-tab;
-    -fx-background-radius: 5 5 0 0;
-    -fx-padding: 5 10;
-}
-
-.tab-pane .tab:selected {
-    -fx-background-color: -border-tab;
-}
-
-.tab-pane .tab-label {
-    -fx-text-fill: -text-secondary;
-}
-
-.separator {
-    -fx-background-color: -border-default;
-}
-
-.text-area .content {
-    -fx-background-color: -surface-console;
-}
-
-.text-area:focused .content,
-.text-area:window-unfocused .content,
-.text-area:window-unfocused {
-    -fx-background-color: -surface-console !important;
+    -fx-background-color: -sheet;
 }
 
 .split-pane {
-    -fx-background-color: transparent;
-    -fx-border-color: -border-split;
-    -fx-border-width: 1;
+    -fx-background-color: -sheet;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
 }
 
+/* Has the sheet's color: to the eye it is the sheet's own margin, and the selected row passes
+ * through it. */
 .split-pane > .split-pane-divider {
-    -fx-background-color: -border-tab;
+    -fx-background-color: -sheet;
     -fx-background-insets: 0;
     -fx-padding: 0 3 0 3;
-    -fx-border-color: transparent;
 }
 
-.split-pane > .split-pane-divider:hover {
-    -fx-background-color: -divider-hover;
-}
-
-.titled-pane > .title {
-    -fx-background-color: -surface-panel-top;
-    -fx-background-radius: 4;
-    -fx-border-color: -border-tab;
-    -fx-border-radius: 4;
-}
-
-.titled-pane > .title > .arrow-button > .arrow {
-    -fx-background-color: -text-secondary;
-}
-
-.titled-pane > *.content {
-    -fx-background-color: transparent;
-    -fx-border-color: transparent;
-}
-
-.combo-box .arrow-button {
+.split-pane > .split-pane-divider > .horizontal-grabber {
     -fx-background-color: transparent;
 }
 
-.combo-box .arrow {
-    -fx-background-color: -text-secondary;
+/* === Icons === */
+
+.icon {
+    -fx-fill: transparent;
+    -fx-stroke: -text-2;
+    -fx-stroke-width: 1.4;
+    -fx-stroke-line-cap: round;
+    -fx-stroke-line-join: round;
 }
 
-.combo-box-popup .list-view {
-    -fx-background-color: -surface-base;
-    -fx-border-color: -border-default;
+.icon-filled {
+    -fx-fill: -text-2;
+    -fx-stroke: -text-2;
+    -fx-stroke-width: 1;
+    -fx-stroke-line-join: round;
 }
 
-.combo-box-popup .list-cell {
-    -fx-background-color: -surface-base;
-    -fx-text-fill: -text-console;
-}
-
-.combo-box-popup .list-cell:hover {
-    -fx-background-color: -card-surface-hover;
-    -fx-text-fill: -text-console;
-}
-
-/* === Console font size ===
- * Applied as a class on the scene root by MainWindow (Settings -> Console font size), so
- * existing and future console tabs pick it up at once. One rule per entry in
- * Constants.CONSOLE_FONT_SIZES - JavaFX CSS has no size variables to do this generically.
+/* === Buttons ===
+ * main-button   the one action of the view. With .pearl it starts something; plain, it stops.
+ *               Its right side is a chamber's curved wall, like the steps.
+ * second-button the other one next to it
+ * text-button   quiet, a word
+ * icon-button   quiet, an icon
  */
 
-.console-font-10 .output-area { -fx-font-size: 10px; }
-.console-font-11 .output-area { -fx-font-size: 11px; }
-.console-font-12 .output-area { -fx-font-size: 12px; }
-.console-font-13 .output-area { -fx-font-size: 13px; }
-.console-font-14 .output-area { -fx-font-size: 14px; }
-.console-font-16 .output-area { -fx-font-size: 16px; }
-.console-font-18 .output-area { -fx-font-size: 18px; }
-.console-font-20 .output-area { -fx-font-size: 20px; }
-
-/* === Settings / Help dialogs === */
-
-.check-box {
-    -fx-text-fill: -text-primary;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+.main-button, .second-button, .text-button, .icon-button {
+    -fx-cursor: hand;
+    -fx-background-insets: 0;
+    -fx-border-width: 0;
+    -fx-text-fill: -text;
 }
 
-.check-box > .box {
-    -fx-background-color: -surface-base;
-    -fx-border-color: -border-default;
-    -fx-border-radius: 2;
-    -fx-background-radius: 2;
+.main-button, .second-button {
+    -fx-font-family: 'Segoe UI Semibold';
+    -fx-padding: 7 16 8 16;
+    -fx-graphic-text-gap: 8;
+    -fx-min-height: 34;
+    -fx-background-radius: 6;
 }
 
-.check-box:focused > .box {
-    -fx-border-color: -border-focus;
+.main-button {
+    -fx-background-color: -raised-hover;
+    -fx-background-radius: 6 17 17 6;
+    -fx-padding: 7 21 8 15;
 }
 
-.check-box:selected > .box > .mark {
-    -fx-background-color: -text-console;
+.main-button .icon-filled, .second-button .icon, .main-button .icon {
+    -fx-stroke: -text;
 }
 
-.combo-box .list-cell {
-    -fx-text-fill: -text-console;
+.main-button .icon-filled {
+    -fx-fill: -text;
+}
+
+.main-button:hover {
+    -fx-background-color: -selection;
+}
+
+.main-button.pearl {
+    -fx-background-color: linear-gradient(to bottom right, -pearl-1 0%, -pearl-2 38%, -pearl-3 78%, -pearl-3 100%);
+    -fx-text-fill: -on-pearl;
+}
+
+.main-button.pearl:hover {
+    -fx-background-color: linear-gradient(to bottom right, -pearl-1 0%, -pearl-1 30%, -pearl-2 70%, -pearl-3 100%);
+}
+
+.main-button.pearl:pressed {
+    -fx-background-color: -pearl-3;
+}
+
+.main-button.pearl .icon, .main-button.pearl .icon-filled {
+    -fx-stroke: -on-pearl;
+}
+
+.main-button.pearl .icon-filled {
+    -fx-fill: -on-pearl;
+}
+
+.main-button.danger {
+    -fx-background-color: -fail;
+    -fx-text-fill: -on-pearl;
+}
+
+.main-button.danger:hover {
+    -fx-background-color: derive(-fail, 15%);
+}
+
+.second-button {
+    -fx-background-color: -raised;
+}
+
+.second-button:hover {
+    -fx-background-color: -raised-hover;
+}
+
+.text-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-padding: 6 10;
+    -fx-text-fill: -text-2;
+}
+
+.text-button.flush {
+    -fx-padding: 6 0;
+}
+
+.text-button:hover {
+    -fx-background-color: -hover;
+    -fx-text-fill: -text;
+}
+
+.text-button.flush:hover {
     -fx-background-color: transparent;
 }
 
-.settings-note {
-    -fx-text-fill: -text-muted;
-    -fx-font-size: 11px;
-    -fx-font-style: italic;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+.icon-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-padding: 7;
 }
 
-.help-content {
+.icon-button:hover {
+    -fx-background-color: -hover;
+}
+
+.icon-button:hover .icon {
+    -fx-stroke: -text;
+}
+
+.main-button:focused, .second-button:focused, .text-button:focused, .icon-button:focused,
+.add-button:focused, .running-toggle:focused, .swatch-button:focused {
+    -fx-border-color: -focus;
+    -fx-border-width: 1.5;
+    -fx-border-insets: -3;
+    -fx-border-radius: 8;
+}
+
+.main-button:focused {
+    -fx-border-radius: 8 20 20 8;
+}
+
+.button:disabled {
+    -fx-opacity: 0.45;
+}
+
+/* === List: top === */
+
+.list-panel {
+    -fx-background-color: -bg;
+}
+
+.list-top {
+    -fx-padding: 14 12 12 14;
+}
+
+.text-field.search-field {
+    -fx-padding: 7 10 8 34;
+    -fx-background-color: -hover;
+}
+
+.text-field.search-field:focused {
+    -fx-background-color: -console;
+}
+
+.add-button {
+    -fx-background-color: -raised;
+    -fx-background-insets: 0;
+    -fx-background-radius: 6;
+    -fx-min-height: 34;
+    -fx-cursor: hand;
+}
+
+.add-button:hover, .add-button:showing {
+    -fx-background-color: -raised-hover;
+}
+
+.add-button > .label {
+    -fx-padding: 0 12 1 10;
+    -fx-graphic-text-gap: 6;
+    -fx-font-family: 'Segoe UI Semibold';
+}
+
+.add-button .icon {
+    -fx-stroke: -text;
+}
+
+.add-button > .arrow-button {
+    -fx-padding: 0;
+    -fx-max-width: 0;
+    -fx-pref-width: 0;
+}
+
+.add-button > .arrow-button > .arrow {
+    -fx-padding: 0;
+}
+
+/* === List: groups === */
+
+.list-content {
+    -fx-padding: 0 0 20 0;
+}
+
+.scroll-pane, .scroll-pane > .viewport, .list-scroll {
+    -fx-background: transparent;
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.group {
+    -fx-padding: 6 0 8 0;
+}
+
+.group > .title {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 2 10 2 12;
+    -fx-min-height: 32;
+    -fx-cursor: hand;
+}
+
+.group > .title > .arrow-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0 7 0 3;
+}
+
+.group > .title > .arrow-button > .arrow, .group:focused > .title > .arrow-button > .arrow {
+    -fx-background-color: -text-3;
+    -fx-background-insets: 0;
+    -fx-padding: 3 3.5 3 3.5;
+    -fx-shape: "M0 0 H7 L3.5 4.5 Z";
+    -fx-effect: null;
+}
+
+.group > *.content {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+}
+
+.group > *.content > .group-body {
+    -fx-padding: 0;
+}
+
+.group-name {
+    -fx-text-fill: -text-2;
+    -fx-font-family: 'Segoe UI Semibold';
+}
+
+.group > .title:hover .group-name, .group:focused > .title .group-name {
+    -fx-text-fill: -text;
+}
+
+.group-link .icon, .note-badge .icon {
+    -fx-stroke: -text-3;
+    -fx-stroke-width: 1.2;
+}
+
+.group-button {
+    -fx-opacity: 0;
+    -fx-padding: 6;
+}
+
+.group > .title:hover .group-button, .group-button:focused, .group-button.run-toggle {
+    -fx-opacity: 1;
+}
+
+.group-message {
+    -fx-text-fill: -warn;
+    -fx-padding: 2 16 8 30;
+}
+
+.list-message {
+    -fx-text-fill: -text-2;
     -fx-padding: 16;
-    -fx-spacing: 8;
 }
 
-.help-heading {
-    -fx-text-fill: -text-panel-header;
-    -fx-font-size: 14px;
-    -fx-font-weight: 700;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-}
-
-.help-text {
-    -fx-text-fill: -text-primary;
-    -fx-font-size: 13px;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-}
-
-.help-key {
-    -fx-text-fill: -text-accent;
-    -fx-font-size: 13px;
-    -fx-font-weight: 700;
-    -fx-font-family: 'Consolas', 'Courier New', monospace;
-}
-
-/* Read-only, still selectable/copyable values in the About tab (version, data folder). */
-.text-field.info-field {
-    -fx-background-color: transparent;
-    -fx-border-color: transparent;
-    -fx-padding: 2 0;
-    -fx-text-fill: -text-console;
-}
-
-.tooltip {
-    -fx-background-color: -surface-panel-top;
-    -fx-text-fill: -text-primary;
-    -fx-border-color: -border-default;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-}
-
-/* === Linked projects (eashell.json) === */
-
-/* A problem found in a linked file, or the "no scripts yet" hint, above its cards. */
-.project-problem {
-    -fx-text-fill: -text-accent;
-    -fx-font-size: 12px;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-}
-
-/* === Note badge (?) - NoteBadge ===
- * A small circled "?" next to a script's or group's name; hover shows the note.
- * Without a note it is invisible until its card / group header is hovered, so empty notes
- * add no clutter but stay one click away. */
+/* === Note badge === */
 
 .note-badge {
-    -fx-text-fill: -text-on-accent;
-    -fx-background-color: -accent-flat;
-    -fx-background-radius: 9;
-    -fx-min-width: 18;
-    -fx-min-height: 18;
-    -fx-max-width: 18;
-    -fx-max-height: 18;
-    -fx-alignment: center;
-    -fx-font-size: 11px;
-    -fx-font-weight: 700;
-    -fx-font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+    -fx-padding: 4;
+    -fx-background-radius: 5;
+}
+
+.note-badge:hover {
+    -fx-background-color: -hover;
+}
+
+.note-badge:hover .icon {
+    -fx-stroke: -text;
 }
 
 .note-badge.note-editable {
     -fx-cursor: hand;
 }
 
-.note-badge.note-editable:hover {
-    -fx-background-color: -accent-small-hover;
-}
-
 .note-badge.note-empty {
     -fx-opacity: 0;
 }
 
-.script-card:hover .note-badge.note-empty,
-.titled-pane > .title:hover .note-badge.note-empty {
-    -fx-opacity: 0.45;
-}
-
-.script-card:hover .note-badge.note-empty:hover,
-.titled-pane > .title:hover .note-badge.note-empty:hover {
+.group > .title:hover .note-badge.note-empty {
     -fx-opacity: 1;
 }
 
-.tooltip.note-tooltip {
-    -fx-font-size: 13px;
-    -fx-padding: 8 10;
+.tooltip {
+    -fx-background-color: -raised-hover;
+    -fx-background-radius: 6;
+    -fx-background-insets: 0;
+    -fx-text-fill: -text;
+    -fx-font-size: 12.5px;
+    -fx-padding: 7 11 8 11;
+    -fx-effect: dropshadow(gaussian, -shadow, 14, 0, 0, 4);
 }
+
+/* === List: one script === */
+
+.script-row {
+    -fx-min-height: 50;
+    -fx-pref-height: 50;
+    -fx-max-height: 50;
+    -fx-cursor: hand;
+}
+
+.script-row:hover {
+    -fx-background-color: -hover;
+}
+
+.script-row:selected {
+    -fx-background-color: transparent;
+}
+
+.script-row-sheet {
+    -fx-fill: -sheet;
+}
+
+.script-row-name {
+    -fx-font-size: 13.5px;
+}
+
+.script-row:selected .script-row-name, .script-row:active .script-row-name {
+    -fx-font-family: 'Segoe UI Semibold';
+}
+
+.script-row-second {
+    -fx-font-family: 'Consolas';
+    -fx-font-size: 12px;
+    -fx-text-fill: -text-3;
+}
+
+.script-row:selected .script-row-second {
+    -fx-text-fill: -text-2;
+}
+
+.script-row:failed .script-row-second {
+    -fx-font-family: 'Segoe UI';
+    -fx-text-fill: -fail;
+}
+
+.script-row-time {
+    -fx-font-size: 12px;
+    -fx-text-fill: -text-2;
+}
+
+.run-toggle .icon-filled {
+    -fx-fill: transparent;
+    -fx-stroke: -text-3;
+    -fx-stroke-width: 1.3;
+}
+
+.script-row:hover .run-toggle .icon-filled, .script-row:selected .run-toggle .icon-filled,
+.group > .title:hover .run-toggle .icon-filled {
+    -fx-stroke: -text;
+}
+
+.run-toggle:hover {
+    -fx-background-color: -raised-hover;
+}
+
+.run-toggle:hover .icon-filled {
+    -fx-fill: -text;
+}
+
+/* Enter presses this button while the list has the keyboard. */
+.list-scroll:focused .script-row:selected .run-toggle {
+    -fx-background-color: -raised-hover;
+}
+
+/* === State marks === */
+
+.state-mark {
+    -fx-min-width: 16;
+    -fx-min-height: 16;
+    -fx-max-width: 16;
+    -fx-max-height: 16;
+}
+
+.mark-dot, .mark-ring, .mark-pearl, .mark-square {
+    -fx-background-radius: 20;
+    -fx-border-radius: 20;
+}
+
+.mark-dot {
+    -fx-background-color: -text-3;
+    -fx-opacity: 0.5;
+    -fx-min-width: 6; -fx-min-height: 6; -fx-max-width: 6; -fx-max-height: 6;
+}
+
+.mark-pearl {
+    -fx-background-color: radial-gradient(focus-angle 225deg, focus-distance 45%, center 50% 50%, radius 58%,
+            -pearl-shine 0%, -pearl-2 40%, -pearl-3 72%, -pearl-4 100%);
+    -fx-min-width: 12; -fx-min-height: 12; -fx-max-width: 12; -fx-max-height: 12;
+}
+
+.mark-ring {
+    -fx-background-color: transparent;
+    -fx-border-color: -pearl-3;
+    -fx-border-width: 1.5;
+    -fx-min-width: 11; -fx-min-height: 11; -fx-max-width: 11; -fx-max-height: 11;
+}
+
+.mark-square {
+    -fx-background-color: -text-3;
+    -fx-background-radius: 1.5;
+    -fx-min-width: 8; -fx-min-height: 8; -fx-max-width: 8; -fx-max-height: 8;
+}
+
+.mark-check .icon {
+    -fx-stroke: -text-2;
+    -fx-stroke-width: 1.7;
+}
+
+.mark-cross .icon {
+    -fx-stroke: -fail;
+    -fx-stroke-width: 2.2;
+}
+
+/* === List: footer === */
+
+.list-footer {
+    -fx-padding: 8 10 8 10;
+    -fx-min-height: 50;
+}
+
+.running-toggle {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 6;
+    -fx-graphic-text-gap: 8;
+    -fx-padding: 6 10 7 7;
+    -fx-text-fill: -text;
+    -fx-cursor: hand;
+}
+
+.running-toggle:hover {
+    -fx-background-color: -hover;
+}
+
+.running-toggle:selected {
+    -fx-background-color: -raised;
+}
+
+/* === The script === */
+
+.script-panel {
+    -fx-background-color: -sheet;
+}
+
+.script-header {
+    -fx-padding: 18 16 16 21;
+    -fx-spacing: 3;
+}
+
+.script-name {
+    -fx-font-family: 'Segoe UI Semibold';
+    -fx-font-size: 23px;
+}
+
+.script-status {
+    -fx-text-fill: -text-2;
+}
+
+.script-panel:running .script-status {
+    -fx-text-fill: -text;
+}
+
+.script-panel:failed .script-status {
+    -fx-text-fill: -fail;
+}
+
+.script-folder {
+    -fx-text-fill: -text-3;
+    -fx-border-width: 0;
+    -fx-padding: 2 0;
+    -fx-underline: false;
+}
+
+.script-folder:hover, .script-folder:focused {
+    -fx-text-fill: -text;
+    -fx-underline: true;
+}
+
+.script-note {
+    -fx-text-fill: -text-2;
+    -fx-padding: 5 60 2 0;
+}
+
+/* === Steps: a script's commands as chambers === */
+
+.command-steps {
+    -fx-padding: 12 8 0 0;
+}
+
+.chamber-fill {
+    -fx-background-color: -raised;
+}
+
+.chamber-command {
+    -fx-font-family: 'Consolas';
+    -fx-font-size: 13px;
+    -fx-text-fill: -text-2;
+}
+
+.chamber-time {
+    -fx-font-size: 12px;
+    -fx-text-fill: -text-2;
+}
+
+.chamber-succeeded .chamber-fill {
+    -fx-background-color: -done;
+}
+
+.chamber-succeeded .chamber-command {
+    -fx-text-fill: -text;
+}
+
+.chamber-succeeded .icon {
+    -fx-stroke: -text;
+}
+
+.chamber-running .chamber-command, .chamber-running .chamber-time {
+    -fx-text-fill: -on-pearl;
+}
+
+.chamber-running .chamber-command {
+    -fx-font-weight: bold;
+}
+
+/* Slanted, the way light lies on a shell. The line is chosen so the pattern repeats every
+ * 480 px along x (436.3 + 138*138/436.3) = Constants.SHIMMER_PERIOD: the animation moves by
+ * that much and starts over with no visible jump. */
+.chamber-sheen {
+    -fx-background-color: linear-gradient(from 0px 0px to 436.3px 138px, repeat,
+            -pearl-1 0%, -pearl-2 34%, -pearl-3 68%, -pearl-1 100%);
+}
+
+.chamber-failed .chamber-fill {
+    -fx-background-color: -fail-surface;
+}
+
+.chamber-failed .chamber-command, .chamber-failed .chamber-time {
+    -fx-text-fill: -fail;
+}
+
+.chamber-failed .icon {
+    -fx-stroke: -fail;
+    -fx-stroke-width: 1.8;
+}
+
+/* === Output === */
+
+.output {
+    -fx-background-color: -console;
+}
+
+.console {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 14 0 14 0;
+}
+
+.console .list-cell, .console .list-cell:selected, .console .list-cell:filled:hover {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.console .corner {
+    -fx-background-color: transparent;
+}
+
+.console-text {
+    -fx-font-family: 'Consolas';
+    -fx-fill: -text-console;
+}
+
+.console-error { -fx-fill: -fail; }
+.console-warning { -fx-fill: -warn; }
+.console-input { -fx-fill: -pearl-3; }
+.console-link { -fx-fill: -link; }
+.console-link:hover { -fx-underline: true; }
+
+.console-selection {
+    -fx-fill: -selection;
+    -fx-stroke: transparent;
+}
+
+/* Applied as a class on the scene root by MainWindow (Settings -> Console font size). One rule
+ * per entry in Constants.CONSOLE_FONT_SIZES - JavaFX CSS has no size variables. */
+.console-font-10 .console-text { -fx-font-size: 10px; }
+.console-font-11 .console-text { -fx-font-size: 11px; }
+.console-font-12 .console-text { -fx-font-size: 12px; }
+.console-font-13 .console-text { -fx-font-size: 13px; }
+.console-font-14 .console-text { -fx-font-size: 14px; }
+.console-font-16 .console-text { -fx-font-size: 16px; }
+.console-font-18 .console-text { -fx-font-size: 18px; }
+.console-font-20 .console-text { -fx-font-size: 20px; }
+
+.console-button {
+    -fx-translate-x: -16;
+    -fx-translate-y: 10;
+    -fx-background-color: -console;
+}
+
+.console-button:hover {
+    -fx-background-color: -raised;
+}
+
+.to-end {
+    -fx-background-color: -raised-hover;
+    -fx-background-insets: 0;
+    -fx-background-radius: 16;
+    -fx-text-fill: -text;
+    -fx-padding: 6 15 7 11;
+    -fx-graphic-text-gap: 6;
+    -fx-translate-y: -14;
+    -fx-cursor: hand;
+    -fx-effect: dropshadow(gaussian, -shadow, 12, 0, 0, 3);
+}
+
+.to-end .icon {
+    -fx-stroke: -text;
+}
+
+.idle {
+    -fx-padding: 26 24 24 24;
+}
+
+.idle-title {
+    -fx-font-size: 17px;
+}
+
+.idle-text {
+    -fx-text-fill: -text-2;
+    -fx-pref-width: 260;
+}
+
+.shell-chamber {
+    -fx-fill: -sheet;
+    -fx-stroke: null;
+}
+
+.answer-bar {
+    -fx-background-color: -console;
+    -fx-padding: 0 16 16 18;
+}
+
+.text-field.answer-field {
+    -fx-font-family: 'Consolas';
+    -fx-background-color: -sheet;
+}
+
+/* === No scripts yet === */
+
+.welcome {
+    -fx-padding: 56 24 24 48;
+    -fx-spacing: 12;
+}
+
+.welcome-title {
+    -fx-font-family: 'Segoe UI Semibold';
+    -fx-font-size: 34px;
+    -fx-line-spacing: -7;
+    -fx-pref-width: 310;
+}
+
+.welcome-text {
+    -fx-font-size: 14.5px;
+    -fx-text-fill: -text-2;
+    -fx-pref-width: 380;
+    -fx-line-spacing: 3;
+}
+
+.welcome-buttons {
+    -fx-padding: 14 0 0 0;
+}
+
+/* === Scroll bars === */
+
+.scroll-bar, .scroll-bar > .track, .scroll-bar > .track-background {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+}
+
+.scroll-bar > .increment-button, .scroll-bar > .decrement-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.scroll-bar > .increment-button > .increment-arrow, .scroll-bar > .decrement-button > .decrement-arrow {
+    -fx-shape: " ";
+    -fx-padding: 0;
+}
+
+.scroll-bar:vertical { -fx-pref-width: 12; }
+.scroll-bar:horizontal { -fx-pref-height: 12; }
+
+.scroll-bar > .thumb {
+    -fx-background-color: -raised-hover;
+    -fx-background-insets: 3;
+    -fx-background-radius: 6;
+}
+
+.scroll-bar > .thumb:hover, .scroll-bar > .thumb:pressed {
+    -fx-background-color: -text-3;
+}
+
+/* Lies over the list and over the selected row, so it only shows itself on demand. */
+.floating-bar {
+    -fx-opacity: 0;
+}
+
+.list-panel:hover .floating-bar {
+    -fx-opacity: 1;
+}
+
+/* === Menus === */
+
+.context-menu {
+    -fx-background-color: -raised;
+    -fx-background-insets: 0;
+    -fx-background-radius: 8;
+    -fx-padding: 5;
+    -fx-effect: dropshadow(gaussian, -shadow, 18, 0, 0, 6);
+}
+
+.menu-item {
+    -fx-background-color: transparent;
+    -fx-background-radius: 5;
+    -fx-padding: 6 14 7 10;
+}
+
+.menu-item > .label {
+    -fx-text-fill: -text;
+}
+
+.menu-item > .accelerator-text {
+    -fx-text-fill: -text-3;
+    -fx-padding: 0 0 0 28;
+}
+
+.menu-item:focused {
+    -fx-background-color: -selection;
+}
+
+.menu-item:focused > .accelerator-text {
+    -fx-text-fill: -text;
+}
+
+/* === Fields === */
+
+.text-field, .text-area, .combo-box {
+    -fx-background-color: -console;
+    -fx-background-insets: 0;
+    -fx-background-radius: 6;
+    -fx-border-color: transparent;
+    -fx-border-radius: 6;
+    -fx-border-width: 1.5;
+    -fx-text-fill: -text;
+    -fx-prompt-text-fill: -text-3;
+    -fx-highlight-fill: -selection;
+    -fx-highlight-text-fill: -text;
+}
+
+.text-field {
+    -fx-padding: 7 10 8 10;
+}
+
+.text-field:focused, .text-area:focused, .combo-box:focused, .combo-box:showing {
+    -fx-border-color: -focus;
+}
+
+.text-area {
+    -fx-padding: 0;
+}
+
+.text-area .content {
+    -fx-background-color: transparent;
+    -fx-padding: 7 10 8 10;
+}
+
+.text-area .scroll-pane {
+    -fx-hbar-policy: as-needed;
+}
+
+.code-area {
+    -fx-font-family: 'Consolas';
+}
+
+.combo-box > .list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: -text;
+    -fx-padding: 7 10 8 10;
+}
+
+.combo-box > .text-field {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+}
+
+.combo-box > .arrow-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0 12 0 8;
+}
+
+.combo-box > .arrow-button > .arrow {
+    -fx-background-color: -text-2;
+    -fx-background-insets: 0;
+    -fx-padding: 2.5 4 2.5 4;
+}
+
+.combo-box-popup > .list-view {
+    -fx-background-color: -raised;
+    -fx-background-insets: 0;
+    -fx-background-radius: 8;
+    -fx-padding: 5;
+    -fx-effect: dropshadow(gaussian, -shadow, 18, 0, 0, 6);
+}
+
+.combo-box-popup .list-cell {
+    -fx-background-color: transparent;
+    -fx-background-radius: 5;
+    -fx-text-fill: -text;
+    -fx-padding: 6 10 7 10;
+}
+
+.combo-box-popup .list-cell:filled:hover, .combo-box-popup .list-cell:filled:selected {
+    -fx-background-color: -selection;
+}
+
+.check-box {
+    -fx-text-fill: -text;
+    -fx-label-padding: 0 0 1 8;
+}
+
+.check-box > .box {
+    -fx-background-color: -console;
+    -fx-background-insets: 0;
+    -fx-background-radius: 4;
+    -fx-border-color: -text-3;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
+    -fx-padding: 4;
+}
+
+.check-box:selected > .box {
+    -fx-background-color: -text;
+    -fx-border-color: -text;
+}
+
+.check-box:selected > .box > .mark {
+    -fx-background-color: -sheet;
+}
+
+.check-box:focused > .box {
+    -fx-border-color: -focus;
+    -fx-border-width: 1.5;
+}
+
+/* === Dialogs === */
+
+.app-dialog {
+    -fx-background-color: -sheet;
+}
+
+.app-dialog > .content {
+    -fx-padding: 0;
+}
+
+.app-dialog > .button-bar > .container {
+    -fx-padding: 4 24 22 24;
+}
+
+.app-dialog > .dialog-text, .app-dialog > .dialog-form {
+    -fx-padding: 22 24 18 24;
+}
+
+.dialog-heading {
+    -fx-font-family: 'Segoe UI Semibold';
+    -fx-font-size: 18px;
+}
+
+.dialog-paragraph {
+    -fx-text-fill: -text-2;
+    -fx-line-spacing: 2;
+}
+
+.form-label {
+    -fx-text-fill: -text-2;
+}
+
+.form-hint {
+    -fx-text-fill: -text-3;
+    -fx-font-size: 12px;
+}
+
+.form-problem {
+    -fx-text-fill: -warn;
+    -fx-min-height: 18;
+}
+
+/* Help */
+
+.app-dialog .tab-pane {
+    -fx-tab-min-height: 38;
+    -fx-tab-max-height: 38;
+}
+
+.app-dialog .tab-pane > .tab-header-area {
+    -fx-padding: 10 16 0 16;
+}
+
+.app-dialog .tab-pane > .tab-header-area > .tab-header-background {
+    -fx-background-color: -sheet;
+}
+
+.app-dialog .tab-pane .tab {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 8 8 0 0;
+    -fx-padding: 0 10 0 10;
+    -fx-focus-color: transparent;
+}
+
+.app-dialog .tab-pane .tab:selected {
+    -fx-background-color: -raised;
+}
+
+.app-dialog .tab-pane .tab .tab-label {
+    -fx-text-fill: -text-2;
+}
+
+.app-dialog .tab-pane .tab:selected .tab-label, .app-dialog .tab-pane .tab:hover .tab-label {
+    -fx-text-fill: -text;
+}
+
+.app-dialog .tab-pane > .tab-content-area {
+    -fx-background-color: -raised;
+}
+
+.help-content {
+    -fx-padding: 14 26 24 26;
+    -fx-spacing: 5;
+}
+
+.help-heading {
+    -fx-font-family: 'Segoe UI Semibold';
+    -fx-font-size: 14.5px;
+    -fx-padding: 10 0 0 0;
+}
+
+.help-text {
+    -fx-text-fill: -text;
+    -fx-line-spacing: 2;
+}
+
+.help-key {
+    -fx-font-family: 'Consolas';
+    -fx-font-size: 13px;
+    -fx-background-color: -sheet;
+    -fx-background-radius: 5;
+    -fx-padding: 3 8;
+}
+
+/* Read-only, still selectable/copyable values in the About tab (version, data folder). */
+.text-field.info-field {
+    -fx-background-color: transparent;
+    -fx-padding: 3 0;
+}
+
+/* === Theme pictures in Settings ===
+ * The only color literals outside a palette: every theme is shown at once, whichever is on.
+ * Keep them equal to the theme files. */
+
+.swatch-button {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 8;
+    -fx-padding: 6 4 7 4;
+    -fx-graphic-text-gap: 7;
+    -fx-text-fill: -text-2;
+    -fx-cursor: hand;
+}
+
+.swatch-button:hover {
+    -fx-background-color: -hover;
+}
+
+.swatch-button:selected {
+    -fx-background-color: -raised-hover;
+    -fx-text-fill: -text;
+}
+
+.swatch {
+    -fx-min-width: 82; -fx-pref-width: 82; -fx-max-width: 82;
+    -fx-min-height: 54; -fx-pref-height: 54; -fx-max-height: 54;
+    -fx-background-radius: 5;
+}
+
+.swatch-list {
+    -fx-background-insets: 0 54 0 0;
+    -fx-background-radius: 5 0 0 5;
+}
+
+.swatch-console {
+    -fx-background-insets: 20 0 0 28;
+    -fx-background-radius: 0 0 5 0;
+}
+
+.swatch-pearl {
+    -fx-min-width: 42; -fx-max-width: 42; -fx-min-height: 9; -fx-max-height: 9;
+    -fx-background-radius: 2 5 5 2;
+    -fx-translate-x: 12;
+    -fx-translate-y: -7;
+}
+
+.swatch-amethyst { -fx-background-color: #28143c; }
+.swatch-amethyst .swatch-list { -fx-background-color: #190b26; }
+.swatch-amethyst .swatch-console { -fx-background-color: #0e0617; }
+.swatch-amethyst .swatch-pearl { -fx-background-color: linear-gradient(to right, #fdf8fb, #c6efe3, #d3bff8); }
+
+.swatch-midnight { -fx-background-color: #13253f; }
+.swatch-midnight .swatch-list { -fx-background-color: #0a1628; }
+.swatch-midnight .swatch-console { -fx-background-color: #050c18; }
+.swatch-midnight .swatch-pearl { -fx-background-color: linear-gradient(to right, #f6fbff, #b4ecec, #a9c6fb); }
+
+.swatch-graphite { -fx-background-color: #2a2b2e; }
+.swatch-graphite .swatch-list { -fx-background-color: #1b1c1e; }
+.swatch-graphite .swatch-console { -fx-background-color: #111214; }
+.swatch-graphite .swatch-pearl { -fx-background-color: linear-gradient(to right, #fffdfa, #f3dfe2, #c9dce2); }
+
+.swatch-emerald { -fx-background-color: #0f322b; }
+.swatch-emerald .swatch-list { -fx-background-color: #08201c; }
+.swatch-emerald .swatch-console { -fx-background-color: #03110f; }
+.swatch-emerald .swatch-pearl { -fx-background-color: linear-gradient(to right, #fbfff4, #a9f0cf, #9bdcf0); }
+
+.swatch-daylight { -fx-background-color: #ffffff; }
+.swatch-daylight .swatch-list { -fx-background-color: #e7e0ee; }
+.swatch-daylight .swatch-console { -fx-background-color: #f8f5fa; }
+.swatch-daylight .swatch-pearl { -fx-background-color: linear-gradient(to right, #6d45b4, #3f74ad, #7a4fc4); }

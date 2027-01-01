@@ -2,308 +2,274 @@ package com.eashell.service;
 
 import com.eashell.model.ScriptEntry;
 import com.eashell.util.Constants;
-import com.eashell.util.I18n;
 import javafx.application.Platform;
-import javafx.scene.control.Tab;
-import javafx.scene.control.TextArea;
 
-import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.io.Reader;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BiConsumer;
 
+/**
+ * Runs one script's commands, one after another, each in a fresh shell, and reports output and
+ * progress into a {@link ScriptRun}. Lives on a pool thread; everything it tells the run goes
+ * through the FX thread, in order.
+ *
+ * Output is collected and handed over at most every UI_UPDATE_INTERVAL_MS. The hand-over is
+ * scheduled when the first character arrives, not when the next chunk does - otherwise the
+ * tail of the output (a "Deploy? (y/n)" prompt above all) would wait for text that never comes.
+ */
 public class ProcessRunner implements Runnable {
+    // $? alone isn't enough: with `2>&1` Windows PowerShell wraps every stderr line of a program
+    // in an error record and turns $? false although the program exited with 0.
+    // (The quotes are doubled because all of this sits inside a quoted PowerShell string.)
+    private static final String EXIT_WITH_CODE =
+            "if ($?) { exit 0 } elseif ($LASTEXITCODE) { exit $LASTEXITCODE } "
+                    + "elseif ($LASTEXITCODE -eq 0 -and $Error[0].FullyQualifiedErrorId -like ''NativeCommandError*'') "
+                    + "{ exit 0 } else { exit 1 }";
+
     private final ScriptEntry entry;
-    private final BiConsumer<String, Boolean> onStatusChange;
-    private TextArea outputArea;
-    private Tab tab;
-    private Process process;
+    private final ScriptRun run;
+    private volatile Process process;
     private volatile BufferedWriter writer;
     private volatile boolean running = true;
-    private final StringBuilder outputBuffer = new StringBuilder();
-    private long lastUIUpdate = 0;
-    private int pendingLineLength = 0;
-    private int currentLineStartInBuffer = 0;
-    private boolean discardPendingAreaLine = false;
-    private boolean pendingCarriageReturn = false; // saw \r, next char decides: \n = keep line, else rewind
 
-    public ProcessRunner(ScriptEntry entry, TextArea outputArea, Tab tab,
-                          BiConsumer<String, Boolean> onStatusChange) {
+    private final StringBuilder pending = new StringBuilder(); // guarded by itself
+    private boolean flushScheduled = false;                    // guarded by pending
+
+    public ProcessRunner(ScriptEntry entry, ScriptRun run) {
         this.entry = entry;
-        this.outputArea = outputArea;
-        this.tab = tab;
-        this.onStatusChange = onStatusChange;
+        this.run = run;
     }
 
     @Override
     public void run() {
-        // Fired as the very first action so the card only shows "running" once a thread from
-        // the bounded pool has actually picked this up - MainWindow marks it merely "queued"
-        // at submit time, since with a full pool this run() call might not happen right away.
-        onStatusChange.accept(entry.getId(), true);
-        try {
-            for (String command : entry.getCommands()) {
-                if (!running) break;
-
-                appendOutput(I18n.t("runner.executing", command) + "\n");
-
-                ProcessBuilder pb = new ProcessBuilder();
-                pb.directory(new File(entry.getWorkingDir()));
-
-                boolean windows = System.getProperty("os.name").toLowerCase().contains("windows");
-                if (windows) {
-                    // The command itself travels in an environment variable, not on the command
-                    // line: Java doesn't escape embedded double quotes when it builds the Windows
-                    // command line, so `echo "hi"` or `git commit -m "msg"` reached PowerShell
-                    // with its quotes stripped (IMPROVEMENTS item 34). The -Command argument
-                    // below is a fixed string with no quotes in it. (-EncodedCommand would also
-                    // avoid the quoting, but with redirected streams PowerShell then emits errors
-                    // and progress as CLIXML instead of text.)
-                    pb.command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                            "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
-                                    + ". ([ScriptBlock]::Create($env:" + Constants.COMMAND_ENV_VAR + "))");
-                } else {
-                    pb.command("sh", "-c", command);
+        List<String> commands = entry.getCommands();
+        boolean failed = false;
+        for (int i = 0; i < commands.size() && running; i++) {
+            int index = i;
+            report(() -> run.stepStarted(this, index));
+            Integer exitCode = null;
+            String problem = null;
+            try {
+                exitCode = execute(commands.get(i));
+            } catch (Exception e) {
+                problem = String.valueOf(e.getMessage());
+                if (e instanceof InterruptedException) { // the window is closing
+                    running = false;
                 }
-
-                pb.redirectErrorStream(true);
-                pb.environment().put("NO_COLOR", "1");
-                pb.environment().put("TERM", "dumb");
-                if (entry.getEnv() != null) {
-                    pb.environment().putAll(entry.getEnv()); // per-script vars win over the defaults above
-                }
-                if (windows) {
-                    pb.environment().put(Constants.COMMAND_ENV_VAR, command); // last: can't be overridden
-                }
-                process = pb.start();
-                writer = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), Constants.CONSOLE_CHARSET));
-
-                Thread readerThread = new Thread(this::readProcessOutput);
-                readerThread.setDaemon(true);
-                readerThread.start();
-
-                int exitCode = process.waitFor();
-                readerThread.join(1000);
+            } finally {
                 closeWriter();
-
-                flushBuffer();
-                appendOutput("\n" + I18n.t("runner.exitCode", String.valueOf(exitCode)) + "\n\n");
-
-                if (!running) break;
             }
-            // Only a natural finish gets the success title - if running is false here, the
-            // loop broke early because of stop(), which already set its own tab title.
-            if (running) {
-                appendOutput(I18n.t("runner.completed") + "\n");
-                Platform.runLater(() -> tab.setText(entry.getName() + " " + Constants.STATUS_SUCCESS));
+            failed |= exitCode == null || exitCode != 0;
+            Integer code = exitCode;
+            String reason = problem;
+            report(() -> run.stepFinished(this, index, code, reason));
+            if (problem != null) {
+                break; // couldn't even be started, so the next commands have nothing to build on
             }
-        } catch (Exception e) {
-            appendOutput("\n" + I18n.t("runner.error", String.valueOf(e.getMessage())) + "\n");
-            Platform.runLater(() -> tab.setText(entry.getName() + " " + Constants.STATUS_ERROR));
-        } finally {
-            running = false;
-            closeWriter();
-            onStatusChange.accept(entry.getId(), false);
         }
+        RunState result = !running ? RunState.STOPPED : failed ? RunState.FAILED : RunState.SUCCEEDED;
+        running = false;
+        report(() -> run.finish(this, result));
     }
 
-    private void readProcessOutput() {
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(process.getInputStream(), Constants.CONSOLE_CHARSET))) {
+    private int execute(String command) throws IOException, InterruptedException {
+        ProcessBuilder pb = new ProcessBuilder();
+        pb.directory(new File(entry.getWorkingDir()));
 
+        boolean windows = System.getProperty("os.name").toLowerCase().contains("windows");
+        if (windows) {
+            // The command itself travels in an environment variable, not on the command
+            // line: Java doesn't escape embedded double quotes when it builds the Windows
+            // command line, so `echo "hi"` or `git commit -m "msg"` reached PowerShell
+            // with its quotes stripped (IMPROVEMENTS item 34). The -Command argument
+            // below is a fixed string with no quotes in it. (-EncodedCommand would also
+            // avoid the quoting, but with redirected streams PowerShell then emits errors
+            // and progress as CLIXML instead of text.)
+            //
+            // EXIT_WITH_CODE is appended inside the script block, on a line of its own: that is
+            // the only place where $? still describes the user's command. Without it PowerShell
+            // reports 0 or 1 at best, and a failed `npm test` used to end as a success.
+            pb.command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                    "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
+                            + ". ([ScriptBlock]::Create($env:" + Constants.COMMAND_ENV_VAR
+                            + " + [Environment]::NewLine + '" + EXIT_WITH_CODE + "'))");
+        } else {
+            pb.command("sh", "-c", command);
+        }
+
+        pb.redirectErrorStream(true);
+        pb.environment().put("NO_COLOR", "1");
+        pb.environment().put("TERM", "dumb");
+        if (entry.getEnv() != null) {
+            pb.environment().putAll(entry.getEnv()); // per-script vars win over the defaults above
+        }
+        if (windows) {
+            pb.environment().put(Constants.COMMAND_ENV_VAR, command); // last: can't be overridden
+        }
+
+        Process started = pb.start();
+        process = started;
+        writer = new BufferedWriter(new OutputStreamWriter(started.getOutputStream(), Constants.CONSOLE_CHARSET));
+        if (!running) { // stopped between the check in run() and pb.start()
+            destroyAndWait(started);
+        }
+
+        Thread reader = new Thread(() -> readOutput(started));
+        reader.setDaemon(true);
+        reader.start();
+
+        int exitCode = started.waitFor();
+        reader.join(1000); // a background child may keep the pipe open - don't wait for it
+        return exitCode;
+    }
+
+    private void readOutput(Process source) {
+        try (Reader reader = new InputStreamReader(source.getInputStream(), Constants.CONSOLE_CHARSET)) {
             char[] buffer = new char[Constants.READER_BUFFER_SIZE];
-            int charsRead;
-
-            while (running && (charsRead = reader.read(buffer)) != -1) {
-                String chunk = new String(buffer, 0, charsRead);
-                bufferOutput(chunk);
+            int count;
+            while ((count = reader.read(buffer)) != -1) {
+                append(new String(buffer, 0, count));
             }
-
-            synchronized (outputBuffer) {
-                pendingCarriageReturn = false; // a \r as the very last output byte changes nothing
-            }
-            flushBuffer();
         } catch (IOException e) {
             if (running) {
-                appendOutput("\n" + I18n.t("runner.readError", String.valueOf(e.getMessage())) + "\n");
+                append(System.lineSeparator() + e.getMessage() + System.lineSeparator());
             }
         }
     }
 
-    private void bufferOutput(String text) {
-        synchronized (outputBuffer) {
-            // Emulate a terminal's carriage-return-driven line overwrite: a bare \r rewinds
-            // to the start of the current (not yet newline-terminated) line instead of
-            // producing a new one, so progress bars collapse into a single updating line.
-            //
-            // Only a *bare* \r rewinds. \r\n is an ordinary Windows line ending and must keep
-            // the line - rewinding on its \r erased the text of every CRLF line, leaving only
-            // blank lines (IMPROVEMENTS item 33). Whether a \r is bare is only known from the
-            // next character, which may arrive in the next chunk, so the decision is deferred
-            // via pendingCarriageReturn. Runs of \r (\r\r\n) count as one.
-            for (int i = 0; i < text.length(); i++) {
-                char c = text.charAt(i);
-                if (pendingCarriageReturn && c != '\r') {
-                    pendingCarriageReturn = false;
-                    if (c != '\n') {
-                        rewindCurrentLine();
-                    }
-                }
-                if (c == '\r') {
-                    pendingCarriageReturn = true;
-                } else {
-                    outputBuffer.append(c);
-                    if (c == '\n') {
-                        // Not resetting discardPendingAreaLine here: a \r earlier in this same
-                        // chunk may have set it, and that request must survive until
-                        // flushBuffer() consumes it. Once currentLineStartInBuffer moves past
-                        // this \n, a later \r in the same buffer can't re-set the flag anyway
-                        // (its "== 0" check will be false), so nothing needs clearing here.
-                        currentLineStartInBuffer = outputBuffer.length();
-                    }
-                }
+    private void append(String text) {
+        synchronized (pending) {
+            pending.append(text);
+            // The console keeps less than this anyway; don't let a flood eat the memory.
+            int excess = pending.length() - Constants.MAX_PENDING_OUTPUT;
+            if (excess > 0) {
+                pending.delete(0, excess);
             }
+            if (flushScheduled) {
+                return;
+            }
+            flushScheduled = true;
+        }
+        CompletableFuture.delayedExecutor(Constants.UI_UPDATE_INTERVAL_MS, TimeUnit.MILLISECONDS)
+                .execute(() -> Platform.runLater(this::flush));
+    }
 
-            long now = System.currentTimeMillis();
-            if (now - lastUIUpdate > Constants.UI_UPDATE_INTERVAL_MS ||
-                    outputBuffer.length() > Constants.FLUSH_THRESHOLD) {
-                flushBuffer();
-            }
+    private void flush() {
+        String text;
+        synchronized (pending) {
+            flushScheduled = false;
+            text = pending.toString();
+            pending.setLength(0);
+        }
+        if (!text.isEmpty()) {
+            run.output(this, text);
         }
     }
 
-    // Drops the current, not yet newline-terminated line - from the buffer, or, if it was
-    // already flushed to the TextArea, by asking the next flush to delete it there.
-    private void rewindCurrentLine() {
-        outputBuffer.setLength(currentLineStartInBuffer);
-        if (currentLineStartInBuffer == 0) {
-            discardPendingAreaLine = true;
-        }
-    }
-
-    private void flushBuffer() {
-        synchronized (outputBuffer) {
-            if (outputBuffer.length() > 0) {
-                String text = outputBuffer.toString();
-                boolean discardPreviousLine = discardPendingAreaLine;
-                int previousPendingLineLength = pendingLineLength;
-                outputBuffer.setLength(0);
-                currentLineStartInBuffer = 0;
-                discardPendingAreaLine = false;
-
-                int lastNewline = text.lastIndexOf('\n');
-                int newTailLength = lastNewline == -1 ? text.length() : text.length() - lastNewline - 1;
-                pendingLineLength = (discardPreviousLine || lastNewline != -1)
-                        ? newTailLength
-                        : previousPendingLineLength + newTailLength;
-
-                Platform.runLater(() -> {
-                    if (discardPreviousLine && previousPendingLineLength > 0) {
-                        int len = outputArea.getLength();
-                        outputArea.deleteText(Math.max(0, len - previousPendingLineLength), len);
-                    }
-
-                    outputArea.appendText(text);
-
-                    if (outputArea.getLength() > Constants.MAX_BUFFER_SIZE) {
-                        outputArea.deleteText(0, outputArea.getLength() - Constants.MAX_BUFFER_SIZE);
-                    }
-
-                    outputArea.setScrollTop(Double.MAX_VALUE);
-                });
-
-                lastUIUpdate = System.currentTimeMillis();
-            }
-        }
-    }
-
-    private void appendOutput(String text) {
-        bufferOutput(text);
+    // Output first, so "command finished" never overtakes the command's last lines.
+    private void report(Runnable event) {
+        Platform.runLater(() -> {
+            flush();
+            event.run();
+        });
     }
 
     /**
      * Send a line of text to the running process's stdin (e.g. to answer a prompt).
      * Not every program reads stdin - full-screen TUIs and console-handle-based
      * prompts (like cmd's `pause`) ignore the pipe regardless.
+     *
+     * @return false if there is no process to receive it
      */
-    public void sendInput(String line) {
+    public boolean sendInput(String line) {
         BufferedWriter currentWriter = writer;
         if (currentWriter == null) {
-            appendOutput(I18n.t("runner.noProcess") + "\n");
-            return;
+            return false;
         }
         try {
             currentWriter.write(line);
             currentWriter.write(System.lineSeparator());
             currentWriter.flush(); // without flush the child just hangs waiting for input
-            appendOutput(">>> " + line + "\n"); // local echo - the child does not echo stdin itself
+            return true;
         } catch (IOException e) {
-            appendOutput("\n" + I18n.t("runner.inputError", String.valueOf(e.getMessage())) + "\n");
+            append(System.lineSeparator() + e.getMessage() + System.lineSeparator());
+            return false;
         }
     }
 
     private void closeWriter() {
-        if (writer != null) {
+        BufferedWriter currentWriter = writer;
+        writer = null;
+        if (currentWriter != null) {
             try {
-                writer.close();
+                currentWriter.close();
             } catch (IOException ignored) {
+                // the process is gone, and so is the pipe
             }
-            writer = null;
         }
     }
 
     /**
-     * Stops the process. Every caller (STOP button, tab close, STOP ALL, window close) runs on
-     * the FX thread, but destroying a stubborn process can block for up to
-     * PROCESS_STOP_TIMEOUT_SECONDS - so the actual destroy-and-wait happens on a small daemon
-     * thread instead of here, and this method returns immediately. `running = false` is still
-     * set synchronously so the UI-facing effects of stopping start right away.
+     * Stops the process. Every caller runs on the FX thread, but destroying a stubborn process
+     * can block for up to PROCESS_STOP_TIMEOUT_SECONDS - so the destroy-and-wait happens on a
+     * small thread of its own, and this method returns immediately.
+     *
+     * That thread is not a daemon on purpose: when the window closes, the JVM has to wait for
+     * it. As a daemon it died before it had even listed the children, and a dev server went on
+     * running with no window to stop it from.
      */
     public void stop() {
         running = false;
         Process processToStop = process;
         if (processToStop != null && processToStop.isAlive()) {
             Thread stopThread = new Thread(() -> destroyAndWait(processToStop));
-            stopThread.setDaemon(true);
+            stopThread.setDaemon(false);
             stopThread.start();
         }
     }
 
-    private void destroyAndWait(Process processToStop) {
-        // destroy() only kills the shell (powershell/sh); its children (node, yt-dlp,
-        // dev servers, ...) would otherwise keep running and holding ports/files.
-        processToStop.descendants().forEach(ProcessHandle::destroy);
-        processToStop.destroy();
+    // destroy() only kills the shell (powershell/sh); its children (node, yt-dlp, dev servers,
+    // ...) would otherwise keep running and holding ports/files.
+    private static void destroyAndWait(Process processToStop) {
+        // From the top down: a shell that outlives the program it waits for goes on to the next
+        // one, and stopping `npm test; npm run deploy` would start the deploy.
+        List<ProcessHandle> family = new ArrayList<>();
+        family.add(processToStop.toHandle());
+        family.addAll(processToStop.descendants().toList());
+        family.forEach(ProcessHandle::destroy);
 
         try {
             if (!processToStop.waitFor(Constants.PROCESS_STOP_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                processToStop.descendants().forEach(ProcessHandle::destroyForcibly);
                 processToStop.destroyForcibly();
             }
         } catch (InterruptedException e) {
-            processToStop.descendants().forEach(ProcessHandle::destroyForcibly);
             processToStop.destroyForcibly();
             Thread.currentThread().interrupt();
         }
 
-        appendOutput("\n" + I18n.t("runner.terminated") + "\n");
-        flushBuffer();
-        Platform.runLater(() -> tab.setText(entry.getName() + " " + Constants.STATUS_TERMINATED));
-    }
-
-    public boolean isRunning() {
-        return running && process != null && process.isAlive();
-    }
-
-    public void setOutputArea(TextArea outputArea) {
-        this.outputArea = outputArea;
-    }
-
-    public void setTab(Tab tab) {
-        this.tab = tab;
+        // Listing processes takes a while, and a shell may have started one more meanwhile. Now
+        // that the parents are gone nothing new can appear: look again until nobody is left.
+        // (Windows still tells a dead parent's children; the time check is there in case its
+        // number already belongs to somebody else.)
+        Instant stopped = Instant.now();
+        for (int i = 0; i < family.size(); i++) {
+            family.get(i).descendants()
+                    .filter(late -> !family.contains(late))
+                    .filter(late -> late.info().startInstant().map(t -> !t.isAfter(stopped)).orElse(false))
+                    .toList()
+                    .forEach(late -> {
+                        late.destroy();
+                        family.add(late);
+                    });
+        }
+        family.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
     }
 }

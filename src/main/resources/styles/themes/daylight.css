@@ -1,50 +1,32 @@
-/* Daylight - the one light theme: soft grey-white surfaces, violet accents, dark text.
- * Accent buttons keep white labels via -text-on-accent; everything else reads dark. */
+/* Daylight - the one light theme: white sheet, lilac-grey list. White pearl would vanish on
+ * white, so here the pearl is the shell's inner, deeper layer, with light text on it. */
 .root {
-    -surface-base: #ffffff;
-    -surface-console: #fbfbfd;
-    -surface-panel-top: #eef0f6;
-    -surface-panel-bottom: #e2e6ef;
-    -card-surface: #ffffff;
-    -card-surface-hover: #f3f0ff;
-    -dialog-surface-top: #eef0f6;
+    -bg: #e7e0ee;
+    -sheet: #ffffff;
+    -raised: #f0ebf5;
+    -raised-hover: #e2d9ec;
+    -console: #f8f5fa;
+    -line: #ddd3e7;
+    -hover: rgba(70, 30, 110, 0.06);
 
-    -border-default: #cfd5e2;
-    -border-focus: #6d5bd0;
-    -border-card: #c9c3ea;
-    -border-card-hover: #6d5bd0;
-    -border-tab: #d0d4e0;
+    -text: #24143a;
+    -text-2: #594a6e;
+    -text-3: #6b5d80;
+    -text-console: #2d2040;
+    -selection: #d6c6f0;
 
-    -text-primary: #1f2333;
-    -text-secondary: #4b5270;
-    -text-muted: #8a90a6;
-    -text-accent: #a8650f;
-    -text-console: #1f2a44;
-    -text-header: #1f2333;
-    -text-header-accent: #a8650f;
-    -text-panel-header: #6d5bd0;
+    -pearl-1: #6d45b4;
+    -pearl-2: #3f74ad;
+    -pearl-3: #7a4fc4;
+    -pearl-4: #55309a;
+    -pearl-shine: #f4edff;
+    -on-pearl: #ffffff;
 
-    -accent-primary-top: #7c6ae6;
-    -accent-primary-bottom: #b85aac;
-    -accent-flat: #6d5bd0;
-    -accent-danger: #d9415f;
-    -accent-small-hover: #8b7be0;
-
-    -bg-gradient-top: #f5f6fa;
-    -bg-gradient-bottom: #e7eaf2;
-
-    -text-on-accent: #ffffff;
-    -title-gradient-start: #6d5bd0;
-    -title-gradient-end: #b85aac;
-    -top-bar-surface: rgba(255, 255, 255, 0.92);
-    -tab-surface: #e3e6ee;
-    -border-split: #c7ccd8;
-    -divider-hover: #b3a9ea;
-
-    -shadow: rgba(0, 0, 0, 0.12);
-    -shadow-soft: rgba(0, 0, 0, 0.10);
-    -glow: rgba(109, 91, 208, 0.30);
-    -glow-soft: rgba(0, 0, 0, 0.08);
-    -glow-accent: rgba(109, 91, 208, 0.30);
-    -glow-warm: rgba(184, 90, 172, 0.25);
+    -done: #d5c8e4;
+    -fail: #b3203f;
+    -fail-surface: #fbe3e8;
+    -warn: #8a5a00;
+    -link: #1f6a8c;
+    -focus: #7a4fc4;
+    -shadow: rgba(50, 20, 80, 0.22);
 }

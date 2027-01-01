@@ -24,6 +24,7 @@ public class AppSettings {
     private boolean wrapConsoleText = true;
     private boolean confirmDelete = true;
     private boolean rememberWindow = true;
+    private boolean animations = true;
 
     // Absolute paths of linked projects' eashell.json files, in display order. Linking is
     // always an explicit user action - nothing is ever added here automatically.
@@ -35,7 +36,7 @@ public class AppSettings {
     private Double windowWidth;
     private Double windowHeight;
     private boolean windowMaximized;
-    private Double dividerPosition;
+    private Double listWidth;
 
     public AppSettings() {
     }
@@ -48,13 +49,14 @@ public class AppSettings {
         c.wrapConsoleText = wrapConsoleText;
         c.confirmDelete = confirmDelete;
         c.rememberWindow = rememberWindow;
+        c.animations = animations;
         c.linkedProjects = new ArrayList<>(linkedProjects);
         c.windowX = windowX;
         c.windowY = windowY;
         c.windowWidth = windowWidth;
         c.windowHeight = windowHeight;
         c.windowMaximized = windowMaximized;
-        c.dividerPosition = dividerPosition;
+        c.listWidth = listWidth;
         return c;
     }
 
@@ -70,14 +72,10 @@ public class AppSettings {
         if (!Constants.CONSOLE_FONT_SIZES.contains(consoleFontSize)) {
             consoleFontSize = Constants.DEFAULT_CONSOLE_FONT_SIZE;
         }
-        if (windowWidth != null && windowWidth < Constants.MIN_WINDOW_WIDTH) {
-            windowWidth = null;
-        }
-        if (windowHeight != null && windowHeight < Constants.MIN_WINDOW_HEIGHT) {
-            windowHeight = null;
-        }
-        if (dividerPosition != null && (dividerPosition < 0.1 || dividerPosition > 0.9)) {
-            dividerPosition = null;
+        windowWidth = usableSize(windowWidth, Constants.MIN_RESTORED_WIDTH, Constants.MIN_WINDOW_WIDTH);
+        windowHeight = usableSize(windowHeight, Constants.MIN_RESTORED_HEIGHT, Constants.MIN_WINDOW_HEIGHT);
+        if (listWidth != null && (listWidth < Constants.LIST_MIN_WIDTH || listWidth > Constants.LIST_MAX_WIDTH)) {
+            listWidth = null;
         }
         return this;
     }
@@ -90,6 +88,12 @@ public class AppSettings {
         wrapConsoleText = other.wrapConsoleText;
         confirmDelete = other.confirmDelete;
         rememberWindow = other.rememberWindow;
+        animations = other.animations;
+    }
+
+    // Too small to be real = forget it; merely smaller than the window may be now = enlarge it.
+    private static Double usableSize(Double size, double leastReal, double leastAllowed) {
+        return size == null || size < leastReal ? null : Double.valueOf(Math.max(size, leastAllowed));
     }
 
     /** Live list - MainWindow adds/removes and then saves. */
@@ -145,6 +149,14 @@ public class AppSettings {
         this.rememberWindow = rememberWindow;
     }
 
+    public boolean isAnimations() {
+        return animations;
+    }
+
+    public void setAnimations(boolean animations) {
+        this.animations = animations;
+    }
+
     public boolean hasWindowGeometry() {
         return windowX != null && windowY != null && windowWidth != null && windowHeight != null;
     }
@@ -175,7 +187,7 @@ public class AppSettings {
     public void clearWindowGeometry() {
         windowX = windowY = windowWidth = windowHeight = null;
         windowMaximized = false;
-        dividerPosition = null;
+        listWidth = null;
     }
 
     public boolean isWindowMaximized() {
@@ -186,11 +198,11 @@ public class AppSettings {
         this.windowMaximized = windowMaximized;
     }
 
-    public Double getDividerPosition() {
-        return dividerPosition;
+    public Double getListWidth() {
+        return listWidth;
     }
 
-    public void setDividerPosition(Double dividerPosition) {
-        this.dividerPosition = dividerPosition;
+    public void setListWidth(Double listWidth) {
+        this.listWidth = listWidth;
     }
 }
