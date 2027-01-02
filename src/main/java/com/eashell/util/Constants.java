@@ -32,6 +32,9 @@ public class Constants {
     public static final int READER_BUFFER_SIZE = 8192;
 
     // Process settings
+    public static final boolean WINDOWS = System.getProperty("os.name").toLowerCase().contains("windows");
+    public static final int SOFT_STOP_TIMEOUT_SECONDS = 5;   // for a program to save its data, then it is killed
+    public static final int SOFT_STOP_POLL_MS = 50;
     public static final int PROCESS_STOP_TIMEOUT_SECONDS = 2;
     public static final int EXECUTOR_SHUTDOWN_TIMEOUT_SECONDS = 5;
     public static final Charset CONSOLE_CHARSET = StandardCharsets.UTF_8;
@@ -49,6 +52,11 @@ public class Constants {
     public static final double LIST_MIN_WIDTH = 248;
     public static final double LIST_MAX_WIDTH = 620;
     public static final double SCROLL_STEP = 2.2; // pixels per wheel unit in the script list
+    // Dragging a script: the line that shows where it lands, and scrolling at the list's edges
+    public static final double DROP_LINE_HEIGHT = 2;
+    public static final double DROP_LINE_INSET = 12;
+    public static final double DRAG_SCROLL_ZONE = 36;
+    public static final double DRAG_SCROLL_STEP = 10;
     public static final int MIN_WINDOW_WIDTH = 760;
     public static final int MIN_WINDOW_HEIGHT = 480;
     // Restored geometry smaller than this is treated as garbage and ignored. (It was also the

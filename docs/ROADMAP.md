@@ -73,8 +73,8 @@ wrong behaviour — a plain `VBox` of `TitledPane`s is correct.
 ### Dialog
 
 In `ScriptDialog`, an editable `ComboBox<String>` populated from the distinct groups already in the
-repository: pick an existing group or type a new one. No group-management UI, no rename dialog, no
-drag-and-drop. A group exists exactly as long as some script references it.
+repository: pick an existing group or type a new one. No group-management UI, no rename dialog.
+(Scripts can be dragged between groups since v2.6.0.) A group exists exactly as long as some script references it.
 
 ### Running a whole group
 
@@ -302,6 +302,7 @@ Ordered by value per line of code.
 | --- | --- | --- |
 | **Single-instance lock** | ✅ Done — v1.2.10 | Two copies overwrite each other's `eashell_data.json` — last write wins, silently. `FileChannel.tryLock()` on a lock file under the data dir; a second launch shows a warning and exits before touching the data file. |
 | **Search / filter** | ✅ Done — v2.5.0 | By name, group or command (Ctrl+F); clicking "N running" shows only those. |
+| **Own order of scripts** | ✅ Done — v2.6.0 | Dragging, or Alt+↑ / Alt+↓. The order within a group is the order in `eashell_data.json`, so the format didn't change. Groups are still sorted by name: an order of their own would need a place to be stored. |
 | **Settings dialog + themes + help** | ✅ Done — v2.2.0 | `settings.json` (`AppSettings`/`SettingsRepository`), ⚙ dialog with live preview, five palette-only themes (Amethyst stays the default), ? Help dialog with an About tab. See `ARCHITECTURE.md` §7 for how themes are layered. |
 | **Notes on scripts and groups** | ✅ Done — v2.4.0 | A script's note is above its output, a group's behind a small page with a hover tooltip (v2.5.0; (?) badges before). Script notes in `eashell_data.json`, user group notes in `group_notes.json`, linked notes from `eashell.json`. See `ARCHITECTURE.md` §7c. |
 | **Linked projects (`eashell.json`) for AI agents** | ✅ Done — v2.3.0 | Explicitly linked project folders; their `eashell.json` is a live-reloading, read-only group. Chosen over an MCP server: works with every agent with zero setup. See `AI_AGENTS.md`, `ARCHITECTURE.md` §7b. |

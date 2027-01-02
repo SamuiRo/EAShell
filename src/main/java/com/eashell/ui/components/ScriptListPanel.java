@@ -7,12 +7,14 @@ import com.eashell.service.RunState;
 import com.eashell.service.ScriptRun;
 import com.eashell.util.Constants;
 import com.eashell.util.I18n;
+import javafx.application.Platform;
 import javafx.event.Event;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.SnapshotParameters;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
@@ -24,16 +26,21 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.TitledPane;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.DataFormat;
+import javafx.scene.input.Dragboard;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
 import javafx.scene.input.ScrollEvent;
+import javafx.scene.input.TransferMode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -43,6 +50,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -63,8 +71,11 @@ import java.util.stream.Collectors;
  * │ ◉ 2 running  Stop all     [⚙][?] │ <- the left part only while something runs
  * └──────────────────────────────────┘
  *
- * Keyboard: arrows select, Enter starts or stops, F2 edits, Delete deletes; typing in the
- * field filters, Down goes from it to the list.
+ * Keyboard: arrows select, Alt+arrows move the script within its group, Enter starts or stops,
+ * F2 edits, Delete deletes; typing in the field filters, Down goes from it to the list.
+ *
+ * The user's own scripts can be dragged to another place or group. Not while the list is
+ * filtered: between two rows there may be others that aren't shown.
  */
 public class ScriptListPanel extends VBox {
 
@@ -80,12 +91,26 @@ public class ScriptListPanel extends VBox {
 
         void editGroupNote(String group);
 
+        /**
+         * @param group  ScriptEntry.group as stored (null = Ungrouped)
+         * @param before the script to put it in front of, or null for the end of the group
+         */
+        void move(ScriptEntry entry, String group, ScriptEntry before);
+
         void stopAll();
 
         void openSettings();
 
         void openHelp();
     }
+
+    private static final DataFormat DRAGGED_SCRIPT = new DataFormat("application/x-eashell-script");
+
+    /** One group of the user's own scripts as it is shown. group is null for Ungrouped. */
+    private record OwnGroup(String group, TitledPane pane, List<ScriptRow> rows) {}
+
+    /** Where a dragged script would land, and where that is drawn (content's coordinates). */
+    private record Drop(String group, ScriptEntry before, double y) {}
 
     private final Actions actions;
     private final VBox content = new VBox();
@@ -94,6 +119,9 @@ public class ScriptListPanel extends VBox {
     private final ToggleButton activeFilter = new ToggleButton();
     private final HBox runningBox;
     private final Map<String, ScriptRow> rows = new LinkedHashMap<>(); // visible rows, in display order
+    private final List<OwnGroup> ownGroups = new ArrayList<>(); // where scripts can be dropped
+    private final Region dropLine = new Region();
+    private String draggedId;
     private String selectedId;
 
     // What refresh() was given last, so that filtering can rebuild without asking again.
@@ -150,6 +178,11 @@ public class ScriptListPanel extends VBox {
         StackPane list = createScroller();
         VBox.setVgrow(list, Priority.ALWAYS);
         scrollPane.addEventFilter(KeyEvent.KEY_PRESSED, this::onKey);
+        dropLine.getStyleClass().add("drop-line");
+        dropLine.setManaged(false);
+        dropLine.setMouseTransparent(true);
+        dropLine.setViewOrder(-1);
+        enableDropping();
 
         // === FOOTER ===
         Region pearl = new Region();
@@ -236,6 +269,7 @@ public class ScriptListPanel extends VBox {
         updateCounter(); // first: it may switch the filter off, which rebuilds the list by itself
         content.getChildren().clear();
         rows.clear();
+        ownGroups.clear();
 
         if (!orphans.isEmpty()) {
             addSection("orphans", I18n.t("list.removed"), null, null, orphans, List.of(), null);
@@ -310,11 +344,17 @@ public class ScriptListPanel extends VBox {
             label.setWrapText(true);
             body.getChildren().add(label);
         }
+        boolean own = key.startsWith("group:");
+        List<ScriptRow> shownRows = new ArrayList<>();
         for (ScriptEntry entry : shown) {
             ScriptRow row = new ScriptRow(entry, runs.get(entry.getId()), actions);
             row.setSelected(entry.getId().equals(selectedId));
             rows.put(entry.getId(), row);
             body.getChildren().add(row);
+            shownRows.add(row);
+            if (own && !isFiltered()) {
+                enableDragging(row);
+            }
         }
 
         // === HEADER: name, where it comes from, note ... run all, unlink ===
@@ -382,6 +422,145 @@ public class ScriptListPanel extends VBox {
             }
         });
         content.getChildren().add(pane);
+        if (own) {
+            ownGroups.add(new OwnGroup(group, pane, shownRows));
+        }
+    }
+
+    // =========================================================================
+    // DRAGGING
+    // =========================================================================
+
+    private void enableDragging(ScriptRow row) {
+        row.setOnDragDetected(e -> {
+            if (e.getButton() != MouseButton.PRIMARY) {
+                return;
+            }
+            draggedId = row.getEntry().getId();
+            Dragboard board = row.startDragAndDrop(TransferMode.MOVE);
+            SnapshotParameters transparent = new SnapshotParameters();
+            transparent.setFill(Color.TRANSPARENT);
+            board.setDragView(row.snapshot(transparent, null), e.getX(), e.getY());
+            board.setContent(Map.of(DRAGGED_SCRIPT, draggedId));
+            row.setDragged(true);
+            e.consume();
+        });
+        row.setOnDragDone(e -> {
+            draggedId = null;
+            row.setDragged(false);
+            content.getChildren().remove(dropLine);
+            e.consume();
+        });
+    }
+
+    // On the whole list, not on each row: a rebuild during the drag (eashell.json was changed)
+    // replaces the rows, and the gaps between groups have to count too.
+    private void enableDropping() {
+        content.setOnDragOver(e -> {
+            Drop drop = draggedId == null ? null : dropAt(e.getY());
+            if (drop == null) {
+                content.getChildren().remove(dropLine);
+            } else {
+                e.acceptTransferModes(TransferMode.MOVE);
+                if (!content.getChildren().contains(dropLine)) {
+                    content.getChildren().add(dropLine);
+                }
+                dropLine.resizeRelocate(Constants.DROP_LINE_INSET, drop.y() - Constants.DROP_LINE_HEIGHT / 2,
+                        content.getWidth() - 2 * Constants.DROP_LINE_INSET, Constants.DROP_LINE_HEIGHT);
+            }
+            scrollNearEdge(content.localToScene(0, e.getY()).getY());
+            e.consume();
+        });
+        content.setOnDragExited(e -> content.getChildren().remove(dropLine));
+        content.setOnDragDropped(e -> {
+            Drop drop = draggedId == null ? null : dropAt(e.getY());
+            ScriptRow row = rows.get(draggedId);
+            boolean possible = drop != null && row != null;
+            e.setDropCompleted(possible);
+            e.consume();
+            if (possible) {
+                // After the drag is over: moving rebuilds the list, and with it the dragged row.
+                Platform.runLater(() -> moveTo(row.getEntry(), drop.group(), drop.before()));
+            }
+        });
+    }
+
+    /** @return null where nothing can be dropped: on linked projects, and while filtering */
+    private Drop dropAt(double y) {
+        if (isFiltered()) {
+            return null;
+        }
+        OwnGroup target = null;
+        for (OwnGroup candidate : ownGroups) {
+            if (candidate.pane().getBoundsInParent().getMinY() <= y) {
+                target = candidate;
+            }
+        }
+        if (target == null) {
+            return null;
+        }
+        if (!target.pane().isExpanded()) { // to the end of what can't be seen
+            return new Drop(target.group(), null, target.pane().getBoundsInParent().getMaxY());
+        }
+        double bottom = 0;
+        for (ScriptRow row : target.rows()) {
+            Bounds b = content.sceneToLocal(row.localToScene(row.getLayoutBounds()));
+            if (y < b.getCenterY()) {
+                return new Drop(target.group(), row.getEntry(), b.getMinY());
+            }
+            bottom = b.getMaxY();
+        }
+        return new Drop(target.group(), null, bottom);
+    }
+
+    // The system sends "drag over" all the time, also while the mouse rests.
+    private void scrollNearEdge(double sceneY) {
+        double hidden = content.getHeight() - scrollPane.getViewportBounds().getHeight();
+        if (hidden <= 0) {
+            return;
+        }
+        double y = scrollPane.sceneToLocal(0, sceneY).getY();
+        double step = y < Constants.DRAG_SCROLL_ZONE ? -Constants.DRAG_SCROLL_STEP
+                : y > scrollPane.getHeight() - Constants.DRAG_SCROLL_ZONE ? Constants.DRAG_SCROLL_STEP : 0;
+        scrollPane.setVvalue(Math.max(0, Math.min(1, scrollPane.getVvalue() + step / hidden)));
+    }
+
+    private void moveTo(ScriptEntry entry, String group, ScriptEntry before) {
+        double scrolled = scrollPane.getVvalue();
+        OwnGroup from = groupOf(entry);
+        if (from != null && Objects.equals(from.group(), group)) {
+            List<ScriptEntry> order = from.rows().stream().map(ScriptRow::getEntry).toList();
+            int next = order.indexOf(entry) + 1;
+            if (entry.equals(before) || Objects.equals(before, next < order.size() ? order.get(next) : null)) {
+                return; // it is there already
+            }
+        }
+        actions.move(entry, group, before);
+        focusList(); // whatever had the focus may be gone now; without this the search field gets it
+        scrollPane.layout();
+        scrollPane.setVvalue(scrolled);
+    }
+
+    private OwnGroup groupOf(ScriptEntry entry) {
+        return ownGroups.stream()
+                .filter(g -> g.rows().stream().anyMatch(row -> row.getEntry().equals(entry)))
+                .findFirst().orElse(null);
+    }
+
+    /** Alt+Up / Alt+Down. Stays within the group. */
+    private void shift(ScriptRow row, int step) {
+        OwnGroup group = row == null || isFiltered() ? null : groupOf(row.getEntry());
+        if (group == null) {
+            return;
+        }
+        int to = group.rows().indexOf(row) + step;
+        if (to < 0 || to >= group.rows().size()) {
+            return;
+        }
+        int before = step < 0 ? to : to + 1;
+        moveTo(row.getEntry(), group.group(), before < group.rows().size() ? group.rows().get(before).getEntry() : null);
+        scrollPane.layout();
+        reveal(rows.get(row.getEntry().getId()));
     }
 
     // =========================================================================
@@ -410,8 +589,14 @@ public class ScriptListPanel extends VBox {
     private void onKey(KeyEvent e) {
         ScriptRow row = rows.get(selectedId);
         switch (e.getCode()) {
-            case UP -> move(-1);
-            case DOWN -> move(1);
+            case UP, DOWN -> {
+                int step = e.getCode() == KeyCode.UP ? -1 : 1;
+                if (e.isAltDown()) {
+                    shift(row, step);
+                } else {
+                    move(step);
+                }
+            }
             case ENTER -> {
                 if (row != null) {
                     actions.toggle(row.getEntry());

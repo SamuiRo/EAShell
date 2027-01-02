@@ -329,6 +329,12 @@ public class MainWindow implements ScriptListPanel.Actions, ScriptPanel.Actions 
         });
     }
 
+    @Override
+    public void move(ScriptEntry entry, String group, ScriptEntry before) {
+        repository.move(entry, group, before);
+        refreshScriptList();
+    }
+
     /** A quicker path than the full edit dialog. Keeps the id (rule 2) via ScriptEntry.copy(). */
     @Override
     public void editNote(ScriptEntry entry) {

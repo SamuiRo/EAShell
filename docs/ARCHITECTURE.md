@@ -95,6 +95,7 @@ com.eashell
 ├── service/
 │   ├── ProcessRunner.java ............ Runnable. Executes a ScriptEntry's commands sequentially and
 │   │                                   reports output and progress into a ScriptRun; sendInput(), stop()
+│   ├── ProcessStopper.java ........... Stops a command: asks it with Ctrl+C, then by force
 │   ├── ScriptRun.java ................ The latest run of one script: state, steps (one per command),
 │   │                                   output. No widgets; touched on the FX thread only
 │   ├── RunState.java ................. IDLE, WAITING, RUNNING, STOPPING, SUCCEEDED, FAILED, STOPPED
@@ -188,7 +189,7 @@ Two properties are worth calling out because they constrain every future change:
 | JavaFX Application Thread | JavaFX | All widgets and every `ScriptRun`. Every cross-thread update funnels through `Platform.runLater`. |
 | Runner threads | `Executors.newFixedThreadPool(8)` in `MainWindow` (daemon) | One per running script; executes `ProcessRunner.run()` — the sequential command loop, blocking on `process.waitFor()`. Bounded so running a whole group can't spawn unlimited threads and processes at once; the rest wait (`RunState.WAITING`). |
 | Reader threads | `ProcessRunner.execute` (daemon) | One per *command*; drains that process's merged stdout+stderr stream. |
-| Stop threads | `ProcessRunner.stop()` (**not** daemon) | One per `stop()` call. Every caller is on the FX thread, and a stubborn process can take up to `PROCESS_STOP_TIMEOUT_SECONDS`. Not a daemon, so that after the window is closed the JVM waits for it: the processes have to be gone first. |
+| Stop threads | `ProcessRunner.stop()` (**not** daemon) | One per `stop()` call. Every caller is on the FX thread, and a program gets up to `SOFT_STOP_TIMEOUT_SECONDS` to close by itself (`ProcessStopper`). Not a daemon, so that after the window is closed the JVM waits for it: the processes have to be gone first. |
 | Project watcher | `ProjectFileWatcher` (daemon) | Waits for changes of linked `eashell.json` files (§7b). |
 
 State:
@@ -263,8 +264,10 @@ sequenceDiagram
 
     Trigger->>PR: stop()
     PR->>PR: running = false
-    PR->>ST: start destroyAndWait(process)
+    PR->>ST: start ProcessStopper.stop(process)
     PR-->>Trigger: returns immediately
+    ST->>D: Ctrl+C through a helper process (SIGTERM outside Windows)
+    Note over ST,D: up to 5 s to save their data
     ST->>P: destroy()
     ST->>D: destroy()
     ST->>P: waitFor(2 s), else destroyForcibly()
@@ -272,9 +275,14 @@ sequenceDiagram
         ST->>D: descendants that appeared meanwhile: destroy()
     end
     ST->>D: whoever is still alive: destroyForcibly()
+    ST-->>PR: the run is finished only now
 ```
 
-Two details are deliberate ([`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 39). The shell goes **first**:
+Asking first is skipped when nobody could hear it, and cut short when the shell goes on to another
+program; the reasons are in `ProcessStopper` and item 40. After the window is closed the JVM, and with
+it the single-instance lock, stays for as long as the programs need, 5 s at most.
+
+Two more details are deliberate ([`IMPROVEMENTS.md`](IMPROVEMENTS.md) item 39). The shell goes **first**:
 with its child killed first, a shell carries on with the next program of the line. And the
 descendants are listed **again** once the shell is dead: listing takes a while, and the shell may
 have started one more program in between.
@@ -515,7 +523,7 @@ Concrete designs for planned features — and the list of things deliberately no
 
 ## 11. Testing status
 
-70 tests, run by `mvn test`, `package.ps1` and CI:
+74 tests, run by `mvn test`, `package.ps1` and CI:
 
 - `model/` — identity, JSON round-trips, files from older versions, missing and corrupt files,
   `eashell.json` parsing. Repositories take explicit file paths, so tests use `@TempDir`.
@@ -523,6 +531,7 @@ Concrete designs for planned features — and the list of things deliberately no
 - `ScriptRunTest` — real commands through `ProcessRunner`: exit codes, `2>&1`, a prompt without a
   newline, answers, stopping without leftovers. It starts the JavaFX toolkit and is skipped where
   there is none.
+- `SoftStopTest` — a real program saves its data on Ctrl+C, or is killed when it takes too long. Windows only.
 - `I18nTest`, `AppPathsTest`, `ProjectFileWatcherTest`.
 
 Not covered: the widgets. After changing them, run the app against invented data

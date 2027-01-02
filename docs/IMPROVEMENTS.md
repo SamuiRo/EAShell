@@ -17,7 +17,7 @@ came up in v2.3.0, items **35–39** while rebuilding the window in
 [v2.5.0](#found-while-building-v250-new-window). Older entries name classes that are gone since then
 (`OutputPanel`, `ScriptCard`, `TopBar`): they describe the code as it was.
 
-## Status (as of v2.5.0)
+## Status (as of v2.6.0)
 
 | # | Item | Status |
 | --- | --- | --- |
@@ -60,6 +60,7 @@ came up in v2.3.0, items **35–39** while rebuilding the window in
 | 37 | Earlier output can't be read while more arrives | ✅ Fixed — v2.5.0 |
 | 38 | Processes outlive the closed window | ✅ Fixed — v2.5.0 |
 | 39 | Stop leaves processes behind or starts the next one | ✅ Fixed — v2.5.0 |
+| 40 | Programs are killed without a chance to save their data | ✅ Fixed — v2.6.0 |
 
 ---
 
@@ -626,6 +627,30 @@ stopping `npm test; npm run deploy` could start the deploy. Listing the descenda
 too, and what the shell started meanwhile was missed: in a stress test of 320 processes up to 33
 stayed alive. Now the shell goes first, and the descendants are listed again once it is dead (0 of
 320). `ScriptRunTest.stoppingLeavesNoProcessBehindAndDoesNotGoOnWithTheLine`.
+
+### 40. Programs are killed without a chance to save their data · P1
+
+> ✅ **Fixed in v2.6.0.**
+
+On Windows `ProcessHandle.destroy()` is `TerminateProcess` (`supportsNormalTermination()` is false):
+a program's SIGINT handler, `finally` or shutdown hook never ran on Stop, Restart or closing the
+window. Elsewhere SIGTERM was sent, but SIGKILL followed as soon as the shell was gone.
+
+`ProcessStopper` now asks first and waits up to `SOFT_STOP_TIMEOUT_SECONDS`. What was learned on the
+way, all of it checked with real programs:
+
+- Ctrl+C only reaches the sender's own console. Java gives each command a hidden one when EAShell
+  has none itself, so a helper PowerShell attaches to it (`AttachConsole`) and presses Ctrl+C there.
+  EAShell can't do that itself: it would have to ignore Ctrl+C meanwhile, which children inherit.
+- PowerShell waits for the program on Ctrl+C and drops the rest of the line. npm's shells exit at
+  once while the program still saves: the command is over only when everybody is gone.
+- A `.cmd` file asks "Terminate batch job (Y/N)?" afterwards. Nobody waits for that answer.
+- If the program ends by itself just before the Ctrl+C, the shell starts the next one. As soon as a
+  new child of the shell shows up, the waiting ends and everything is killed.
+
+Not covered: PowerShell's own `finally` (it exits without running it), a program in the middle of a
+PowerShell pipeline (`node x.js | Out-String`: PowerShell kills it), and programs with a window or a
+console of their own, which don't hear Ctrl+C. `SoftStopTest`.
 
 ---
 

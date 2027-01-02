@@ -10,8 +10,6 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.Reader;
-import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -38,6 +36,7 @@ public class ProcessRunner implements Runnable {
     private final ScriptRun run;
     private volatile Process process;
     private volatile BufferedWriter writer;
+    private volatile Thread stopThread; // set once stop() has something to stop
     private volatile boolean running = true;
 
     private final StringBuilder pending = new StringBuilder(); // guarded by itself
@@ -84,8 +83,7 @@ public class ProcessRunner implements Runnable {
         ProcessBuilder pb = new ProcessBuilder();
         pb.directory(new File(entry.getWorkingDir()));
 
-        boolean windows = System.getProperty("os.name").toLowerCase().contains("windows");
-        if (windows) {
+        if (Constants.WINDOWS) {
             // The command itself travels in an environment variable, not on the command
             // line: Java doesn't escape embedded double quotes when it builds the Windows
             // command line, so `echo "hi"` or `git commit -m "msg"` reached PowerShell
@@ -111,7 +109,7 @@ public class ProcessRunner implements Runnable {
         if (entry.getEnv() != null) {
             pb.environment().putAll(entry.getEnv()); // per-script vars win over the defaults above
         }
-        if (windows) {
+        if (Constants.WINDOWS) {
             pb.environment().put(Constants.COMMAND_ENV_VAR, command); // last: can't be overridden
         }
 
@@ -119,7 +117,7 @@ public class ProcessRunner implements Runnable {
         process = started;
         writer = new BufferedWriter(new OutputStreamWriter(started.getOutputStream(), Constants.CONSOLE_CHARSET));
         if (!running) { // stopped between the check in run() and pb.start()
-            destroyAndWait(started);
+            ProcessStopper.destroy(started);
         }
 
         Thread reader = new Thread(() -> readOutput(started));
@@ -127,6 +125,12 @@ public class ProcessRunner implements Runnable {
         reader.start();
 
         int exitCode = started.waitFor();
+        Thread stopping = stopThread;
+        if (stopping != null) {
+            // The shell often goes first, while the program still saves its data. Until that is
+            // over the command isn't finished - a restart would find the port still taken.
+            stopping.join();
+        }
         reader.join(1000); // a background child may keep the pipe open - don't wait for it
         return exitCode;
     }
@@ -218,9 +222,9 @@ public class ProcessRunner implements Runnable {
     }
 
     /**
-     * Stops the process. Every caller runs on the FX thread, but destroying a stubborn process
-     * can block for up to PROCESS_STOP_TIMEOUT_SECONDS - so the destroy-and-wait happens on a
-     * small thread of its own, and this method returns immediately.
+     * Stops the process. Every caller runs on the FX thread, but a program gets several seconds
+     * to close by itself (ProcessStopper) - so that happens on a small thread of its own, and
+     * this method returns immediately.
      *
      * That thread is not a daemon on purpose: when the window closes, the JVM has to wait for
      * it. As a daemon it died before it had even listed the children, and a dev server went on
@@ -230,46 +234,10 @@ public class ProcessRunner implements Runnable {
         running = false;
         Process processToStop = process;
         if (processToStop != null && processToStop.isAlive()) {
-            Thread stopThread = new Thread(() -> destroyAndWait(processToStop));
-            stopThread.setDaemon(false);
-            stopThread.start();
+            Thread thread = new Thread(() -> ProcessStopper.stop(processToStop));
+            thread.setDaemon(false);
+            stopThread = thread;
+            thread.start();
         }
-    }
-
-    // destroy() only kills the shell (powershell/sh); its children (node, yt-dlp, dev servers,
-    // ...) would otherwise keep running and holding ports/files.
-    private static void destroyAndWait(Process processToStop) {
-        // From the top down: a shell that outlives the program it waits for goes on to the next
-        // one, and stopping `npm test; npm run deploy` would start the deploy.
-        List<ProcessHandle> family = new ArrayList<>();
-        family.add(processToStop.toHandle());
-        family.addAll(processToStop.descendants().toList());
-        family.forEach(ProcessHandle::destroy);
-
-        try {
-            if (!processToStop.waitFor(Constants.PROCESS_STOP_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                processToStop.destroyForcibly();
-            }
-        } catch (InterruptedException e) {
-            processToStop.destroyForcibly();
-            Thread.currentThread().interrupt();
-        }
-
-        // Listing processes takes a while, and a shell may have started one more meanwhile. Now
-        // that the parents are gone nothing new can appear: look again until nobody is left.
-        // (Windows still tells a dead parent's children; the time check is there in case its
-        // number already belongs to somebody else.)
-        Instant stopped = Instant.now();
-        for (int i = 0; i < family.size(); i++) {
-            family.get(i).descendants()
-                    .filter(late -> !family.contains(late))
-                    .filter(late -> late.info().startInstant().map(t -> !t.isAfter(stopped)).orElse(false))
-                    .toList()
-                    .forEach(late -> {
-                        late.destroy();
-                        family.add(late);
-                    });
-        }
-        family.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
     }
 }

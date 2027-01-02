@@ -426,6 +426,16 @@
     -fx-background-color: transparent;
 }
 
+.script-row:dragged {
+    -fx-opacity: 0.4;
+}
+
+/* Where a dragged script would land */
+.drop-line {
+    -fx-background-color: -focus;
+    -fx-background-radius: 1;
+}
+
 .script-row-sheet {
     -fx-fill: -sheet;
 }

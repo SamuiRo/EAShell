@@ -6,6 +6,7 @@ import com.eashell.service.ScriptRun;
 import com.eashell.util.I18n;
 import com.eashell.util.RunText;
 import javafx.css.PseudoClass;
+import javafx.event.Event;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -37,6 +38,7 @@ public class ScriptRow extends HBox {
     private static final PseudoClass SELECTED = PseudoClass.getPseudoClass("selected");
     private static final PseudoClass FAILED = PseudoClass.getPseudoClass("failed");
     private static final PseudoClass ACTIVE = PseudoClass.getPseudoClass("active");
+    private static final PseudoClass DRAGGED = PseudoClass.getPseudoClass("dragged");
     private static final double CORNER = 9;
 
     /** What a row can ask for. */
@@ -88,6 +90,7 @@ public class ScriptRow extends HBox {
         time.setMinWidth(USE_PREF_SIZE);
         toggle = Icons.PLAY.button(I18n.t("script.run"), () -> actions.toggle(entry));
         toggle.getStyleClass().add("run-toggle");
+        toggle.setOnDragDetected(Event::consume); // a press that slips a little is still a press
         toggle.setFocusTraversable(false); // the list itself has the focus: arrows and Enter
         getChildren().addAll(sheet, mark, texts, time, toggle);
 
@@ -134,6 +137,11 @@ public class ScriptRow extends HBox {
         pseudoClassStateChanged(SELECTED, selected);
         sheet.setVisible(selected);
         setViewOrder(selected ? 1 : 0); // under its neighbors: the shoulders reach into them
+    }
+
+    /** While it is being carried to another place in the list. */
+    public void setDragged(boolean dragged) {
+        pseudoClassStateChanged(DRAGGED, dragged);
     }
 
     public void update(ScriptRun run) {

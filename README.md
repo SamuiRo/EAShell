@@ -24,11 +24,12 @@ EAShell is a lightweight desktop application designed to simplify working with c
 - **🚀 Quick Script Execution** - Run multiple commands with a single click
 - **📁 Working Directory Support** - Execute scripts in specific folders
 - **🗂️ Script Groups** - Organize scripts into collapsible groups, with a one-click "run the whole group" action
+- **↕️ Your order** - Drag scripts to another place or into another group
 - **🔎 Search** - Filter by name, group or command (Ctrl+F), or show only what is running
 - **⌨️ Interactive Input** - Answer a running process's prompts (e.g. `Read-Host`) from a field under the output
 - **📟 Real-time Output** - Every script keeps the output of its latest run: errors in red, clickable links, progress bars (`\r`) shown as one updating line. Scroll up and it stays where you are reading
 - **🚦 Honest results** - A command that exits with a code other than 0 is shown as failed, with the code, in the list and above the output
-- **🔁 Run, restart, stop** - Restart waits until the old processes are really gone; stopping a script, or closing the window, also ends everything the script started
+- **🔁 Run, restart, stop** - Restart waits until the old processes are really gone; stopping a script, or closing the window, lets its programs save their data first (like Ctrl+C) and ends everything the script started
 - **💾 Persistent, Crash-Safe Storage** - Scripts are saved under your user profile (`%USERPROFILE%\.eashell\`), written atomically, and recovered gracefully if the file ever gets corrupted
 - **🎨 Modern UI with themes** - Five built-in themes (Amethyst - the default, Midnight, Graphite, Emerald, and the light Daylight), previewed live in Settings
 - **🌐 English and Ukrainian interface** - Pick the language in Settings; adding another is one translation file
@@ -141,7 +142,8 @@ script to see its output. The mark in front of its name tells how the latest run
 | cross | a command failed: it exited with another code, or could not start. The commands after it still run |
 | square | you stopped it |
 
-- **Stop** ends the script and everything it started, like a dev server or a `node` child process.
+- **Stop** asks the program to close, the way Ctrl+C does in a terminal, so a server or a database
+  can save its data. What still runs after 5 seconds is ended, with everything the script started.
   **Stop all** is at the bottom of the list while something runs
 - **Restart** (the round arrow, or F5 while it runs) stops, waits and starts again
 - **Run a whole group**: the triangle next to the group's name
@@ -155,6 +157,10 @@ script to see its output. The mark in front of its name tells how the latest run
 
 **Edit**, **Edit note**, **Open folder** and **Delete** are in the three-dot menu next to the
 script's name and in the right-click menu in the list. Deleting a running script stops it first.
+
+**Drag** a script to another place or into another group, or move it within its group with Alt+↑ and
+Alt+↓. Groups are sorted by name; linked projects keep the order of their `eashell.json`. While the
+list is filtered the order can't be changed.
 
 ### Linking a project (eashell.json)
 
@@ -179,6 +185,7 @@ shows the page only while you point at the group. Linked projects take their not
 | F5 / Shift+F5 | run (or restart) / stop the selected script |
 | Ctrl+F | find a script; Esc clears, ↓ goes to the list |
 | ↑ ↓, Enter | in the list: select, run or stop |
+| Alt+↑ ↓ | in the list: move the script within its group |
 | F2, Delete | in the list: edit, delete |
 | Ctrl+N, Ctrl+L | new script, link a project |
 | Ctrl+, / F1 | settings / help |
@@ -203,7 +210,8 @@ eashell/
 │   ├── Launcher.java               # Packaging-only entry point (jpackage/java -jar)
 │   ├── model/                      # Scripts, linked projects, settings, notes + their JSON files
 │   ├── service/
-│   │   ├── ProcessRunner.java      # Runs a script's commands, incl. stdin and stopping
+│   │   ├── ProcessRunner.java      # Runs a script's commands, incl. stdin
+│   │   ├── ProcessStopper.java     # Stops them: Ctrl+C first, then by force
 │   │   ├── ScriptRun.java          # The latest run of one script: state, steps, output
 │   │   └── ConsoleBuffer.java      # The output as lines
 │   ├── ui/

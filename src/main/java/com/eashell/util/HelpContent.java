@@ -53,6 +53,7 @@ public final class HelpContent {
                 new Row("Ctrl+,", I18n.t("help.shortcut.settings")),
                 new Row("F1", I18n.t("help.shortcut.help")),
                 new Row("Enter", I18n.t("help.shortcut.list")),
+                new Row("Alt+↑ ↓", I18n.t("help.shortcut.move")),
                 new Row("F2", I18n.t("help.shortcut.edit")),
                 new Row("Delete", I18n.t("help.shortcut.delete")),
                 new Row("Enter", I18n.t("help.shortcut.enter"))
@@ -61,6 +62,7 @@ public final class HelpContent {
 
     public static List<Section> tips() {
         return List.of(
+                section("help.tips.order"),
                 section("help.tips.notes"),
                 section("help.tips.projects"),
                 section("help.tips.shell"),

@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -117,5 +118,42 @@ class ScriptRepositoryTest {
         List<ScriptEntry> entries = repository.getAll();
         assertEquals(1, entries.size());
         assertEquals("legacy-script", entries.get(0).getName());
+    }
+
+    private static String order(ScriptRepository repository) {
+        return repository.getAll().stream()
+                .map(e -> e.getName() + (e.getGroup() == null ? "" : ":" + e.getGroup()))
+                .collect(Collectors.joining(" "));
+    }
+
+    @Test
+    void movesWithinAndBetweenGroupsAndKeepsItInTheFile(@TempDir Path folder) {
+        Path file = folder.resolve("data.json");
+        Path legacy = folder.resolve("none.json");
+        ScriptRepository repository = new ScriptRepository(file, legacy);
+        for (String name : List.of("a:X", "b", "c:X", "d:X", "e")) {
+            ScriptEntry entry = new ScriptEntry(name.substring(0, 1), ".", List.of("echo"));
+            entry.setGroup(name.length() > 1 ? name.substring(2) : null);
+            repository.add(entry);
+        }
+        List<ScriptEntry> all = repository.getAll();
+        ScriptEntry a = all.get(0);
+        ScriptEntry b = all.get(1);
+        ScriptEntry d = all.get(3);
+
+        repository.move(d, "X", a);
+        assertEquals("d:X a:X b c:X e", order(repository));
+        repository.move(d, "X", null);
+        assertEquals("a:X b c:X d:X e", order(repository));
+        repository.move(b, "X", d);
+        assertEquals("a:X c:X b:X d:X e", order(repository));
+        repository.move(a, null, null);
+        assertEquals("c:X b:X d:X e a", order(repository));
+        repository.move(a, "New", null);
+        repository.move(a, "New", a);
+        assertEquals("c:X b:X d:X e a:New", order(repository));
+
+        assertEquals(order(repository), order(new ScriptRepository(file, legacy)));
+        assertEquals(a.getId(), repository.getAll().get(4).getId());
     }
 }

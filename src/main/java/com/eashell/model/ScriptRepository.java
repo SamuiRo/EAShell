@@ -59,6 +59,41 @@ public class ScriptRepository {
         save();
     }
 
+    /**
+     * Puts a script at another place, possibly in another group. The order within a group is
+     * simply the order in the file.
+     *
+     * @param group  as stored: null for the ungrouped ones
+     * @param before the script it should stand in front of, or null for the end of the group
+     */
+    public void move(ScriptEntry entry, String group, ScriptEntry before) {
+        if (entry.equals(before) || !entries.contains(entry)) {
+            return;
+        }
+        ScriptEntry moved = entry.copy(); // a running script keeps the one it was started with
+        moved.setGroup(group);
+        List<ScriptEntry> reordered = new ArrayList<>(entries);
+        reordered.remove(entry);
+        int index = before == null ? -1 : reordered.indexOf(before);
+        if (index < 0) {
+            index = reordered.size();
+            while (index > 0 && !sameGroup(reordered.get(index - 1).getGroup(), group)) {
+                index--;
+            }
+            if (index == 0) { // a group nobody is in any more
+                index = reordered.size();
+            }
+        }
+        reordered.add(index, moved);
+        entries.clear();
+        entries.addAll(reordered);
+        save();
+    }
+
+    private static boolean sameGroup(String a, String b) {
+        return GroupNotesRepository.keyFor(a).equals(GroupNotesRepository.keyFor(b));
+    }
+
     public ScriptEntry findByName(String name) {
         return entries.stream()
                 .filter(e -> e.getName().equals(name))

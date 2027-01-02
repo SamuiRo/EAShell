@@ -19,7 +19,7 @@ system Java.
 | Document | Contents |
 | --- | --- |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How it works today: packages, threading model, persistence, styling, extension points |
-| [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) | Defects and technical debt, P0–P3, with exact call sites. Items 1–22 are the original review; items 23–32 came out of the v2.0.0 verification pass (regressions in that release); items 33–34 (CRLF output erased, quotes stripped from Windows commands) were found and fixed in v2.3.0; items 35–39 (failures shown as success, processes outliving the window...) in v2.5.0. All sets are now mostly fixed — see its status table for exactly what's still open |
+| [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) | Defects and technical debt, P0–P3, with exact call sites. Items 1–22 are the original review; items 23–32 came out of the v2.0.0 verification pass (regressions in that release); items 33–34 (CRLF output erased, quotes stripped from Windows commands) were found and fixed in v2.3.0; items 35–39 (failures shown as success, processes outliving the window...) in v2.5.0; item 40 (programs killed without a chance to save) in v2.6.0. All sets are now mostly fixed — see its status table for exactly what's still open |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Feature designs (groups, stdin, packaging, output quality) — most are now implemented; §8 tracks what's done vs. still open, plus what's deliberately out of scope |
 | [`docs/PACKAGING.md`](docs/PACKAGING.md) | jpackage runbook — shipping without requiring Java on the target machine; app-image done, MSI not yet (needs WiX) |
 
@@ -83,7 +83,7 @@ Two rules that govern every change here:
 | JavaFX Application Thread | the only thread allowed to touch widgets |
 | Runner thread (per script) | `ProcessRunner.run()`: sequential command loop, blocks on `waitFor()` |
 | Reader thread (per command) | drains the merged stdout+stderr stream of *its* process |
-| Stop thread (per stop) | `destroyAndWait`; **not** a daemon, so the JVM outlives the window until the processes are gone |
+| Stop thread (per stop) | `ProcessStopper.stop`: Ctrl+C, up to 5 s, then by force; **not** a daemon, so the JVM outlives the window until the processes are gone |
 
 - **`ScriptRun` is the boundary.** It holds no widgets and is touched on the FX thread only;
   `ProcessRunner` reports into it through `report(...)` / `flush()`, which hop over with
@@ -99,7 +99,11 @@ Two rules that govern every change here:
   command loop **and** the one right after `pb.start()` (stop may come in between).
 - **Stopping goes from the top down, then looks again.** Killing a child first lets the shell go on
   to the next program of the same line; and a shell may start one more program while the processes
-  are being listed. Both were real bugs (item 39) — don't "simplify" `destroyAndWait`.
+  are being listed. Both were real bugs (item 39) — don't "simplify" `ProcessStopper.destroy`.
+- **Stopping asks first** (item 40): a helper PowerShell sends Ctrl+C into the command's hidden console.
+  It can't when EAShell shares that console (`mvn javafx:run` from a terminal): then programs are
+  killed at once, so check soft stopping with a packaged build or `javaw`. A command is finished only
+  when its stop thread is, not when its shell is — npm's shells go first.
 - **The exit code decides success.** `EXIT_WITH_CODE` is appended inside the PowerShell script block
   and must stay on a line of its own; its `NativeCommandError` branch is for `2>&1` (item 35).
 
